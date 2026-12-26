@@ -26,7 +26,28 @@ public sealed class HomeViewModel
 
     public string? SearchRange { get; set; }
 
+    public int? SearchStartHour { get; set; }
+
+    public int? SearchEndHour { get; set; }
+
     public string? SearchError { get; set; }
 
     public bool IsSearchMode { get; set; }
+
+    public IEnumerable<int> VisibleHours
+    {
+        get
+        {
+            if (IsSearchMode && SearchStartHour is { } startHour && SearchEndHour is { } endHour)
+            {
+                return Enumerable.Range(startHour, endHour - startHour);
+            }
+
+            var firstVisibleHour = SelectedDate == MinDate && Slots.Count > 0
+                ? Slots.Min(slot => slot.StartLocal.Hour)
+                : 7;
+
+            return Enumerable.Range(firstVisibleHour, 23 - firstVisibleHour);
+        }
+    }
 }

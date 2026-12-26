@@ -70,6 +70,8 @@ public class HomeController(
 
             model.Slots = result.Slots;
             model.SearchRange = result.DisplayRange;
+            model.SearchStartHour = result.StartHour;
+            model.SearchEndHour = result.EndHour;
             model.SearchMessage = result.Message
                 ?? (result.Slots.Count == 0
                     ? "No free courts match this request."

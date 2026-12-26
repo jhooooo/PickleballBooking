@@ -72,6 +72,34 @@ public sealed class AccountControllerTests
     }
 
     [Fact]
+    public async Task Register_PasswordRuleErrorsStayOnRegistrationAndAreShown()
+    {
+        const string passwordError = "Passwords must be at least 8 characters.";
+        var userManager = new StubUserManager(IdentityResult.Failed(new IdentityError
+        {
+            Code = "PasswordTooShort",
+            Description = passwordError
+        }));
+        var controller = CreateController(userManager);
+        var model = new RegisterViewModel
+        {
+            Email = "player@example.com",
+            Password = "short",
+            ConfirmPassword = "short"
+        };
+
+        var result = await controller.Register(model);
+
+        var view = Assert.IsType<ViewResult>(result);
+        Assert.Null(view.ViewName);
+        Assert.Same(model, view.Model);
+        Assert.Contains(
+            controller.ModelState[nameof(RegisterViewModel.Password)]!.Errors,
+            error => error.ErrorMessage == passwordError);
+        Assert.Null(controller.TempData["RegistrationMessage"]);
+    }
+
+    [Fact]
     public async Task Register_WhenIdentityThrows_PropagatesExceptionForCentralHandling()
     {
         var expected = new InvalidOperationException("Identity store unavailable.");

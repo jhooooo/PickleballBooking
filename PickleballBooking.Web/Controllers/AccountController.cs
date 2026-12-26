@@ -55,6 +55,19 @@ public sealed class AccountController(
                 RegistrationRejectedEvent,
                 "Registration did not complete. Identity error codes: {ErrorCodes}",
                 errorCodes);
+
+            var passwordErrors = result.Errors
+                .Where(error => error.Code.StartsWith("Password", StringComparison.Ordinal))
+                .ToArray();
+            if (passwordErrors.Length > 0)
+            {
+                foreach (var error in passwordErrors)
+                {
+                    ModelState.AddModelError(nameof(model.Password), error.Description);
+                }
+
+                return View(model);
+            }
         }
         else
         {
