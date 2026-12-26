@@ -1,0 +1,134 @@
+﻿@model HomeViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Find a court";
+    var selectedDateValue = Model.SelectedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var isToday = Model.SelectedDate == Model.MinDate;
+    var firstVisibleHour = isToday && Model.Slots.Count > 0
+        ? Model.Slots.Min(slot => slot.StartLocal.Hour)
+        : 7;
+}
+
+<section class="booking-hero">
+    <p class="eyebrow">PICKLEBALL · SINGAPORE</p>
+    <h1>Make room for<br /><span>one more game.</span></h1>
+    <p class="hero-copy">Find a court and a time that works for you.</p>
+</section>
+
+<section class="availability-panel" aria-labelledby="availability-heading">
+    <div class="panel-heading">
+        <div>
+            <p class="eyebrow">COURT AVAILABILITY</p>
+            <h2 id="availability-heading">Choose your time</h2>
+        </div>
+        <p class="venue-hours">Open daily <strong>07:00–23:00</strong></p>
+    </div>
+
+    <form asp-controller="Home" asp-action="Index" method="get" class="date-picker">
+        <label for="date">Booking date</label>
+        <div class="date-picker-controls">
+            <input id="date" name="date" type="date" value="@selectedDateValue"
+                   min="@Model.MinDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)"
+                   max="@Model.MaxDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" />
+            <button class="primary-button" type="submit">Show availability</button>
+        </div>
+        <span asp-validation-for="SelectedDate" class="validation-message"></span>
+    </form>
+
+    @if (!string.IsNullOrWhiteSpace(Model.BookingMessage))
+    {
+        <div class="notice-card booking-success" role="status">@Model.BookingMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(Model.BookingError))
+    {
+        <div class="notice-card notice-error" role="alert">@Model.BookingError</div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Model.Notice))
+    {
+        <div class="notice-card" role="status">@Model.Notice</div>
+    }
+    else if (ViewData.ModelState.ErrorCount > 0)
+    {
+        <div class="notice-card notice-error" role="alert">
+    else if (isToday && Model.Slots.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>No more slots available today</h3>
+            <p>Choose another date to see upcoming court times.</p>
+        </div>
+    }
+            @Html.ValidationSummary(excludePropertyErrors: true)
+            @foreach (var error in ViewData.ModelState.Values.SelectMany(value => value.Errors))
+            {
+                <p>@error.ErrorMessage</p>
+            }
+        </div>
+    }
+    else
+    {
+        var availableCount = Model.Slots.Count;
+        <div class="results-heading">
+            <h3>Timeslots by court</h3>
+            <span>@availableCount available</span>
+        </div>
+        @if (availableCount == 0)
+        {
+            <div class="notice-card">No free slots on this date. Try another date within the next 14 days.</div>
+        }
+        <div class="availability-legend" aria-label="Availability legend">
+            <span><i class="legend-dot legend-dot-open"></i>Available</span>
+            <span><i class="legend-dot legend-dot-closed"></i>Unavailable</span>
+        </div>
+        <div class="availability-grid-scroll" role="region" aria-label="Timeslots by court" tabindex="0">
+            <table class="availability-table">
+                <thead>
+                    <tr>
+                        <th scope="col" class="time-column-heading">TIME</th>
+                        <th scope="col">COURT 1</th>
+                        <th scope="col">COURT 2</th>
+                        <th scope="col">COURT 3</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var hour = firstVisibleHour; hour < 23; hour++)
+                    {
+                        <tr>
+                            <th scope="row" class="availability-time">@($"{hour:00}:00")</th>
+                            @foreach (var courtNumber in Enumerable.Range(1, 3))
+                            {
+                                var slot = Model.Slots.FirstOrDefault(availableSlot =>
+                                    availableSlot.CourtNumber == courtNumber && availableSlot.StartLocal.Hour == hour);
+                                <td>
+                                    @if (slot is not null)
+                                    {
+                                        <div class="grid-slot grid-slot-open">
+                                            <span class="grid-slot-price">SGD @slot.PriceSgd.ToString("0", CultureInfo.InvariantCulture)</span>
+                                            @if (Model.CanBook)
+                                            {
+                                                <form asp-controller="Bookings" asp-action="Create" method="post">
+                                                    <input type="hidden" name="Date" value="@selectedDateValue" />
+                                                    <input type="hidden" name="CourtNumber" value="@courtNumber" />
+                                                    <input type="hidden" name="StartHour" value="@hour" />
+                                                    <button class="grid-book-button" type="submit">Book</button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <a class="grid-book-button" asp-controller="Account" asp-action="Login">Sign in</a>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="grid-slot grid-slot-unavailable">Unavailable</div>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

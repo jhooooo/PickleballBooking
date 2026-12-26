@@ -1,0 +1,17 @@
+﻿@model ErrorViewModel
+@{
+    ViewData["Title"] = "Error";
+}
+
+<h1 class="text-danger">Error.</h1>
+<h2 class="text-danger">We couldn't complete your request.</h2>
+
+@if (Model.ShowRequestId)
+{
+    <p>
+        If you contact support, include this request ID:
+        <code>@Model.RequestId</code>
+    </p>
+}
+
+<p><a asp-controller="Home" asp-action="Index">Return to availability</a></p>

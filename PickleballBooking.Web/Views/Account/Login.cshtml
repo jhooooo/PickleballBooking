@@ -1,0 +1,41 @@
+@model LoginViewModel
+@{
+    ViewData["Title"] = "Sign in";
+}
+
+<section class="account-panel">
+    <p class="eyebrow">GOOD TO SEE YOU AGAIN</p>
+    <h1>Sign in</h1>
+    <p class="account-copy">Sign in to continue to Court Time.</p>
+
+    @if (TempData["RegistrationMessage"] is string registrationMessage)
+    {
+        <div class="notice-card" role="status">@registrationMessage</div>
+    }
+
+    <form asp-action="Login" method="post" class="account-form">
+        <input asp-for="ReturnUrl" type="hidden" />
+        <div asp-validation-summary="ModelOnly" class="validation-message" role="alert"></div>
+        <div class="account-field">
+            <label asp-for="Email"></label>
+            <input asp-for="Email" autocomplete="email" />
+            <span asp-validation-for="Email" class="validation-message"></span>
+        </div>
+        <div class="account-field">
+            <label asp-for="Password"></label>
+            <input asp-for="Password" autocomplete="current-password" />
+            <span asp-validation-for="Password" class="validation-message"></span>
+        </div>
+        <label class="remember-field">
+            <input asp-for="RememberMe" />
+            <span>Remember me</span>
+        </label>
+        <button class="primary-button account-submit" type="submit">Sign in</button>
+    </form>
+
+    <p class="account-switch">New to Court Time? <a asp-action="Register">Create an account</a></p>
+</section>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

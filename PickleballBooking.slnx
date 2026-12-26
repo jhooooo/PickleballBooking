@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PickleballBooking.Tests/PickleballBooking.Tests.csproj" />
+  <Project Path="PickleballBooking.Web/PickleballBooking.Web.csproj" />
+</Solution>

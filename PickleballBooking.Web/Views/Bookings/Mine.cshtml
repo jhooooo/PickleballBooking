@@ -1,0 +1,53 @@
+@model MyBookingsViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "My bookings";
+    var bookingMessage = TempData["BookingMessage"] as string;
+    var bookingError = TempData["BookingError"] as string;
+}
+
+<section class="booking-hero">
+    <p class="eyebrow">YOUR COURT TIME</p>
+    <h1>My bookings</h1>
+    <p class="hero-copy">Your active court reservations.</p>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(bookingMessage))
+{
+    <div class="notice-card booking-success" role="status">@bookingMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(bookingError))
+{
+    <div class="notice-card notice-error" role="alert">@bookingError</div>
+}
+
+<section class="availability-panel" aria-label="My bookings">
+    @if (Model.Bookings.Count == 0)
+    {
+        <div class="empty-state">
+            <h3>You have no bookings yet</h3>
+            <p>Browse available times and book a court for your next game.</p>
+            <a class="primary-button account-submit" asp-controller="Home" asp-action="Index">Find a court</a>
+        </div>
+    }
+    else
+    {
+        <div class="my-bookings-list">
+            @foreach (var booking in Model.Bookings)
+            {
+                <article class="my-booking-card">
+                    <div>
+                        <span class="slot-court">COURT @booking.CourtNumber</span>
+                        <h2>@booking.StartLocal.ToString("ddd, dd MMM yyyy", CultureInfo.InvariantCulture)</h2>
+                        <p class="my-booking-time">@booking.StartLocal.ToString("HH:mm", CultureInfo.InvariantCulture)–@booking.StartLocal.AddHours(1).ToString("HH:mm", CultureInfo.InvariantCulture) Singapore time</p>
+                    </div>
+                    <span class="slot-price">SGD @booking.PriceSgd.ToString("0", CultureInfo.InvariantCulture)</span>
+                    <form asp-controller="Bookings" asp-action="Cancel" method="post" class="cancel-booking-form">
+                        <input type="hidden" name="id" value="@booking.BookingId" />
+                        <button class="cancel-booking-button" type="submit">Cancel booking</button>
+                    </form>
+                </article>
+            }
+        </div>
+    }
+</section>
