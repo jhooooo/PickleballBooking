@@ -10,7 +10,7 @@
 ## Approved stack
 
 - Use C#/.NET, ASP.NET Core, SQL Server, ASP.NET Core Identity, EF Core, and xUnit as specified in `requirements.md`.
-- Build one simple web page and expose API documentation through Swagger, as specified.
+- Build one simple web page, as specified. Do not add API endpoints or API documentation unless requirements change.
 - Ask before adding any other package, service, or platform.
 
 ## Version 1 booking rules
@@ -27,3 +27,14 @@
 
 - Add/update xUnit tests for each feature's acceptance criteria, including time-zone and boundary cases.
 - Follow existing repository conventions and use its established build/test commands. Do not claim validation that was not run.
+
+## Learning loop
+
+- When you make a mistake or the user corrects you, propose one short rule for the “Lessons” section and a test that would catch the mistake.
+- Add lessons only after the user approves.
+
+## Lessons
+
+- Keep generated `bin` and `obj` output ignored and untracked; removing it from Git must not delete developers' local copies.
+- In filtered availability searches, render only matching hours; do not label hours outside the search range as unavailable.
+- Show password-policy errors on the registration page, but keep duplicate-account responses indistinguishable from success.

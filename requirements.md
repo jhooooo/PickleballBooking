@@ -32,7 +32,7 @@ Let players book a court at one Singapore venue with 3 courts. No online payment
 ## Technology
 
 - C#/.NET, SQL Server, ASP.NET Core Identity, EF Core, xUnit.
-- One simple web page, plus Swagger.
+- One simple web page.
 - Ask before adding any other package, service or platform.
 
 ## Build order
