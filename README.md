@@ -2,6 +2,10 @@
 
 A Version 1 booking website for one Singapore venue. Players can view court availability and prices, register or sign in, book one-hour court slots, view their bookings, and cancel eligible bookings.
 
+## How I built this
+
+I started with the concept, writing and refining the requirements before building the app. I directed a coding agent through implementation and tested the app in a loop against those requirements. When testing uncovered bugs, I turned them into lessons in [.github/copilot-instructions.md](./.github/copilot-instructions.md) and regression tests where practical—for example, tests verify half-open availability-search hours and that registration shows password-rule errors without revealing duplicate-account status.
+
 ## Version 1 rules
 
 - Three courts, open daily from 07:00 to 23:00 Singapore time. Slots start on the hour; the last slot is 22:00–23:00.
