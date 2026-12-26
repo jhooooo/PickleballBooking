@@ -10,6 +10,16 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    env:
+      PICKLEBALLBOOKING_TEST_SQLSERVER: "Server=127.0.0.1,1433;Database=master;User Id=sa;Password=${{ secrets.PICKLEBALLBOOKING_CI_SQL_PASSWORD }};Encrypt=False;TrustServerCertificate=True;Connect Timeout=5"
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ secrets.PICKLEBALLBOOKING_CI_SQL_PASSWORD }}
+        ports:
+          - 1433:1433
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

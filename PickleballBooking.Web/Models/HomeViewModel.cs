@@ -4,7 +4,7 @@ namespace PickleballBooking.Web.Models;
 
 public sealed class HomeViewModel
 {
-    public DateOnly SelectedDate { get; init; }
+    public DateOnly SelectedDate { get; set; }
 
     public DateOnly MinDate { get; init; }
 
@@ -19,4 +19,14 @@ public sealed class HomeViewModel
     public string? BookingError { get; init; }
 
     public bool CanBook { get; init; }
+
+    public string? SearchRequest { get; set; }
+
+    public string? SearchMessage { get; set; }
+
+    public string? SearchRange { get; set; }
+
+    public string? SearchError { get; set; }
+
+    public bool IsSearchMode { get; set; }
 }

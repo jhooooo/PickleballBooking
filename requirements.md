@@ -44,9 +44,13 @@ Finish and test each feature before starting the next.
 3. Book a slot, and see my bookings
 4. Cancel a booking
 
+## Approved additions (outside Version 1)
+
+- Natural-language availability search: a player can type a request such as "tomorrow night" or "tomorrow 7pm". Microsoft Agent Framework with the Gemini API free tier interprets only the requested date and optional start/end hours; the existing availability service validates the date and finds matching free slots. Time periods are half-open ranges: morning 07:00-12:00, afternoon 12:00-18:00, evening 18:00-21:00, and night 19:00-23:00. An exact time selects only that one-hour slot; a date without a time shows all free slots that day. Display the interpreted date and range used. The AI does not book, and a booking requires a separate explicit user action. Keep the Gemini API key in user-secrets or an environment secret, never in the repository. Uses `Microsoft.Agents.AI` and `Microsoft.Agents.AI.OpenAI` with Gemini's OpenAI-compatible API.
+- SQL Server integration tests for concurrent booking behavior: many users contending for the same court/time yields exactly one success; concurrent bookings by one user for different slots yields exactly two successes; and the same time on different courts allows both bookings. Use separate database connections, real migrations, and a throwaway database. Run locally and in CI with a SQL Server service container. Tests must fail, not skip, when SQL Server is unavailable. Never put real-system passwords in the repository.
+
 ## Later (not in version 1)
 
-- Booking by typing a request such as "tomorrow 7pm" (first AI feature)
 - MCP tools, club rules Q&A and agent-to-agent front desk
 - Multi-court and group bookings, court preference, one-month horizon
 - Public holiday pricing and manual holidays

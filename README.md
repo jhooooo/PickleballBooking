@@ -50,6 +50,24 @@ The ownership migration requires every existing booking to have a valid owner. I
 
 Without a configured connection string, the website can start, but account and live availability features are unavailable.
 
+## Natural-language availability search
+
+The optional search box interprets natural-language date and time requests with Microsoft Agent Framework and Gemini. It only interprets the request; the existing availability service validates the date and returns free slots. Morning, afternoon, evening, and night searches use the ranges documented in [requirements.md](./requirements.md); an exact time selects one hour, while a date without a time shows all free slots for that day. Search displays the interpreted range and does not create a booking. A player must still choose a slot and explicitly submit its separate booking form.
+
+Set a Gemini API key locally with user-secrets; do not put it in source control or GitHub Actions:
+
+```powershell
+dotnet user-secrets set "Gemini:ApiKey" "<your-Gemini-API-key>" --project .\PickleballBooking.Web
+```
+
+The default model is `gemini-3.1-flash-lite`. To choose another Gemini model:
+
+```powershell
+dotnet user-secrets set "Gemini:Model" "<model-name>" --project .\PickleballBooking.Web
+```
+
+Without a Gemini key, regular date-based availability remains available and natural-language search is disabled.
+
 ## Run locally
 
 From the repository root:
@@ -66,5 +84,13 @@ From the repository root:
 
 ```powershell
 dotnet build .\PickleballBooking.slnx --configuration Release
+```
+
+The SQL Server integration tests require `PICKLEBALLBOOKING_TEST_SQLSERVER` to point to a SQL Server `master` database. They create and drop only their uniquely named temporary database and apply the real migrations. For local SQL Server Express with Windows authentication:
+
+```powershell
+$env:PICKLEBALLBOOKING_TEST_SQLSERVER = 'Server=.\SQLEXPRESS;Database=master;Trusted_Connection=True;TrustServerCertificate=True;Encrypt=False'
 dotnet test .\PickleballBooking.slnx --configuration Release --no-build
 ```
+
+CI supplies its own disposable SQL Server service container. Add a strong throwaway password as the repository Actions secret `PICKLEBALLBOOKING_CI_SQL_PASSWORD` under **Settings → Secrets and variables → Actions**. The workflow uses it only for that container; it is not the application's database credential. Tests fail if SQL Server is unavailable or the secret is missing.
