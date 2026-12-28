@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.NaturalLanguageSearch;
 using PickleballBooking.Web.Models;
@@ -41,6 +42,7 @@ public class HomeController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AvailabilitySearchRateLimitPolicy.Name)]
     public async Task<IActionResult> Search(string? searchRequest, CancellationToken cancellationToken)
     {
         var todayInSingapore = GetTodayInSingapore();
@@ -89,6 +91,22 @@ public class HomeController(
             logger?.LogWarning(exception, "Could not interpret a natural-language availability request.");
             model.SearchError = "The request could not be interpreted. Try a date and time such as “tomorrow 7pm”.";
         }
+
+        return View("Index", model);
+    }
+
+    public IActionResult RateLimitNotice(int statusCode)
+    {
+        if (statusCode != StatusCodes.Status429TooManyRequests)
+        {
+            return new EmptyResult();
+        }
+
+        HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        var todayInSingapore = GetTodayInSingapore();
+        var model = CreateHomeViewModel(todayInSingapore, todayInSingapore);
+        model.IsSearchMode = true;
+        model.SearchError = "You've reached the AI search limit. Please wait a minute or use the date search below.";
 
         return View("Index", model);
     }
