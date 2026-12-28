@@ -95,6 +95,22 @@ public class HomeController(
         return View("Index", model);
     }
 
+    public IActionResult RateLimitNotice(int statusCode)
+    {
+        if (statusCode != StatusCodes.Status429TooManyRequests)
+        {
+            return new EmptyResult();
+        }
+
+        HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        var todayInSingapore = GetTodayInSingapore();
+        var model = CreateHomeViewModel(todayInSingapore, todayInSingapore);
+        model.IsSearchMode = true;
+        model.SearchError = "You've reached the AI search limit. Please wait a minute or use the date search below.";
+
+        return View("Index", model);
+    }
+
     public IActionResult Privacy()
     {
         return View();
