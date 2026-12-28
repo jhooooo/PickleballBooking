@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="tools/BugFixAgent.Tests/BugFixAgent.Tests.csproj" />
+  <Project Path="tools/BugFixAgent/BugFixAgent.csproj" />
   <Project Path="PickleballBooking.Tests/PickleballBooking.Tests.csproj" />
   <Project Path="PickleballBooking.Web/PickleballBooking.Web.csproj" />
 </Solution>
