@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.NaturalLanguageSearch;
 using PickleballBooking.Web.Models;
@@ -41,6 +42,7 @@ public class HomeController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AvailabilitySearchRateLimitPolicy.Name)]
     public async Task<IActionResult> Search(string? searchRequest, CancellationToken cancellationToken)
     {
         var todayInSingapore = GetTodayInSingapore();

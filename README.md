@@ -70,6 +70,8 @@ The default model is `gemini-3.1-flash-lite`. To choose another Gemini model:
 dotnet user-secrets set "Gemini:Model" "<model-name>" --project .\PickleballBooking.Web
 ```
 
+AI availability searches are limited to 10 requests per minute per visitor IP address. Further requests receive HTTP 429 until the limit replenishes.
+
 Without a Gemini key, regular date-based availability remains available and natural-language search is disabled.
 
 ## Run locally

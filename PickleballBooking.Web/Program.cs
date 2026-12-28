@@ -10,6 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddRateLimiter(AvailabilitySearchRateLimitPolicy.Configure);
 
 var bookingConnectionString = builder.Configuration.GetConnectionString("Booking");
 if (!string.IsNullOrWhiteSpace(bookingConnectionString))
@@ -51,6 +52,7 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
