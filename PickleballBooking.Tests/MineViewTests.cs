@@ -6,7 +6,6 @@ using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
 using PickleballBooking.Web.Controllers;
 using PickleballBooking.Web.Models;
-using Microsoft.Extensions.Time.Testing;
 
 namespace PickleballBooking.Tests;
 
@@ -16,15 +15,15 @@ public sealed class MineViewTests
     public async Task Mine_HidesCancelButtonForPastOrOngoingBookings()
     {
         var now = new DateTimeOffset(2026, 1, 2, 12, 0, 0, TimeSpan.FromHours(8));
-        var timeProvider = new FakeTimeProvider(now.UtcDateTime);
+        var timeProvider = new FixedTimeProvider(now.ToUniversalTime());
         
         // Slot 1: Starts 11:00 (Past, < now)
         // Slot 2: Starts 12:00 (Ongoing, == now)
         // Slot 3: Starts 13:00 (Future, > now)
         var store = new MockBookingStore(
-            new Booking(1, new Court(1), new DateTimeOffset(2026, 1, 2, 11, 0, 0, TimeSpan.FromHours(8)).UtcDateTime, "user-id"),
-            new Booking(2, new Court(1), new DateTimeOffset(2026, 1, 2, 12, 0, 0, TimeSpan.FromHours(8)).UtcDateTime, "user-id"),
-            new Booking(3, new Court(1), new DateTimeOffset(2026, 1, 2, 13, 0, 0, TimeSpan.FromHours(8)).UtcDateTime, "user-id")
+            new Booking { Id = 1, Court = new Court { Number = 1 }, StartUtc = now.AddHours(-1).ToUniversalTime(), UserId = "user-id" },
+            new Booking { Id = 2, Court = new Court { Number = 1 }, StartUtc = now.ToUniversalTime(), UserId = "user-id" },
+            new Booking { Id = 3, Court = new Court { Number = 1 }, StartUtc = now.AddHours(1).ToUniversalTime(), UserId = "user-id" }
         );
         var bookingService = new BookingService(
             new AvailabilityService(store, timeProvider),
@@ -49,6 +48,11 @@ public sealed class MineViewTests
         
         Assert.Equal(3, bookings.Count);
         // Note: The controller logic just maps, the View handles the conditional UI.
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
     private sealed class MockBookingStore : IBookingStore, IBookingAvailabilityReader
