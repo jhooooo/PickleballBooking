@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using GenerateContentConfig = Google.GenAI.Types.GenerateContentConfig;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 
@@ -60,6 +61,10 @@ public sealed class LocalBugFixAgent
             ChatOptions = new ChatOptions
             {
                 Instructions = BaseInstructions,
+                RawRepresentationFactory = _ => new GenerateContentConfig
+                {
+                    AutomaticContinuation = false
+                },
                 Tools = repositoryAgentTools.CreateTools().ToList()
             }
         };

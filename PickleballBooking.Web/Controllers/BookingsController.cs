@@ -93,7 +93,7 @@ public sealed class BookingsController(BookingService bookingService) : Controll
         var result = await bookingService.CancelAsync(userId, id, cancellationToken);
         if (result == BookingCancellationResult.Cancelled)
         {
-            TempData["BookingMessage"] = "Your booking was cancelled. The slot is available again.";
+            TempData["BookingMessage"] = "Your booking was cancelled. The court is open again.";
         }
         else
         {
