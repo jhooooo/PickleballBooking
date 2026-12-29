@@ -4,6 +4,7 @@
     ViewData["Title"] = "My bookings";
     var bookingMessage = TempData["BookingMessage"] as string;
     var bookingError = TempData["BookingError"] as string;
+    var now = DateTimeOffset.UtcNow.AddHours(8); // Singapore Time
 }
 
 <section class="booking-hero">
@@ -42,10 +43,13 @@
                         <p class="my-booking-time">@booking.StartLocal.ToString("HH:mm", CultureInfo.InvariantCulture)–@booking.StartLocal.AddHours(1).ToString("HH:mm", CultureInfo.InvariantCulture) Singapore time</p>
                     </div>
                     <span class="slot-price">SGD @booking.PriceSgd.ToString("0", CultureInfo.InvariantCulture)</span>
-                    <form asp-controller="Bookings" asp-action="Cancel" method="post" class="cancel-booking-form">
-                        <input type="hidden" name="id" value="@booking.BookingId" />
-                        <button class="cancel-booking-button" type="submit">Cancel booking</button>
-                    </form>
+                    @if (booking.StartLocal > now.AddHours(1))
+                    {
+                        <form asp-controller="Bookings" asp-action="Cancel" method="post" class="cancel-booking-form">
+                            <input type="hidden" name="id" value="@booking.BookingId" />
+                            <button class="cancel-booking-button" type="submit">Cancel booking</button>
+                        </form>
+                    }
                 </article>
             }
         </div>
