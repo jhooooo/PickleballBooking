@@ -4,7 +4,6 @@ namespace PickleballBooking.BugFixAgent;
 
 public sealed class RepositoryAgentTools
 {
-    private const int MaximumReadCharacters = 12_000;
     private const int MaximumSearchCharacters = 6_000;
     private const int MaximumListCharacters = 6_000;
     private const int MaximumSearchQueryCharacters = 256;
@@ -90,7 +89,9 @@ public sealed class RepositoryAgentTools
 
         try
         {
-            return Task.FromResult(Clip(_fileTools.ReadFile(relativePath), MaximumReadCharacters));
+            return Task.FromResult(Clip(
+                _fileTools.ReadFile(relativePath),
+                RepositoryFileTools.MaximumReadableFileCharacters));
         }
         catch (UnauthorizedAccessException)
         {
@@ -166,6 +167,11 @@ public sealed class RepositoryAgentTools
         {
             _fileTools.WriteFile(relativePath, content);
             return Task.FromResult("File written.");
+        }
+        catch (ExistingFileTooLargeException)
+        {
+            return Task.FromResult(
+                $"Error: the existing file exceeds the {RepositoryFileTools.MaximumReadableFileCharacters}-character limit and was not overwritten.");
         }
         catch (UnauthorizedAccessException)
         {

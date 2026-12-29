@@ -82,9 +82,9 @@ public sealed class LocalBugFixAgentTests : IDisposable
                         return new ChatResponse(new ChatMessage(
                             ChatRole.Assistant,
                             """
-                            Cause: The issue exposed an incorrect guard.
-                            Fixed: Updated the guard in PickleballBooking.Web/Changed.cs and @reviewer.
-                            Not fixed: None.
+                            **Cause:** The issue exposed an incorrect guard.
+                            **Fixed:** Updated the guard in PickleballBooking.Web/Changed.cs and @reviewer.
+                            **Not fixed:** None.
                             """));
                 }
             }
@@ -173,7 +173,7 @@ public sealed class LocalBugFixAgentTests : IDisposable
     public async Task RunAsync_BoundsReadAndSearchToolResponses()
     {
         var webDirectory = Path.Combine(_repositoryRoot, "PickleballBooking.Web");
-        File.WriteAllText(Path.Combine(webDirectory, "Large.cs"), new string('x', 20_000));
+        File.WriteAllText(Path.Combine(webDirectory, "Large.cs"), new string('x', 50_000));
         for (var index = 0; index < 50; index++)
         {
             var fileName = $"SearchResult{index:D2}-{new string('x', 120)}.cs";
@@ -220,9 +220,83 @@ public sealed class LocalBugFixAgentTests : IDisposable
             .Select(result => result.Result?.ToString() ?? string.Empty)
             .ToArray();
         Assert.Contains(toolResults, result =>
-            result.Length <= 12_000 && result.EndsWith("[Output truncated.]", StringComparison.Ordinal));
+            result.Length == 40_000 && result.EndsWith("[Output truncated.]", StringComparison.Ordinal));
         Assert.Contains(toolResults, result =>
             result.Length <= 6_000 && result.EndsWith("[Output truncated.]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RunAndPrintAsync_PrintsChangedFilesWhenSummaryIsMissing()
+    {
+        var fileTools = new RepositoryFileTools(_repositoryRoot);
+        var repositoryTools = new RepositoryAgentTools(fileTools, TextWriter.Null);
+        var responseNumber = 0;
+        var fakeModel = new FakeChatClient((_, _, cancellationToken) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Interlocked.Increment(ref responseNumber) switch
+            {
+                1 => CreateFunctionCallResponse(
+                    "write-before-missing-summary",
+                    "WriteFile",
+                    new Dictionary<string, object?>
+                    {
+                        ["relativePath"] = "PickleballBooking.Web/ChangedBeforeMissingSummary.cs",
+                        ["content"] = "changed"
+                    }),
+                _ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "The summary fields are absent."))
+            });
+        });
+        var agent = new LocalBugFixAgent(fakeModel, fileTools, repositoryTools);
+        var output = new StringWriter();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => BugFixAgentOutput.RunAndPrintAsync(
+                () => agent.RunAsync("Issue", "Bug description", "requirements", "instructions"),
+                fileTools,
+                output));
+
+        Assert.Contains("Changed files:", output.ToString());
+        Assert.Contains("- PickleballBooking.Web/ChangedBeforeMissingSummary.cs", output.ToString());
+    }
+
+    [Fact]
+    public async Task RunAndPrintAsync_PrintsChangedFilesWhenTheRunStops()
+    {
+        var fileTools = new RepositoryFileTools(_repositoryRoot);
+        var repositoryTools = new RepositoryAgentTools(fileTools, TextWriter.Null);
+        var responseNumber = 0;
+        var fakeModel = new FakeChatClient((_, _, cancellationToken) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Interlocked.Increment(ref responseNumber) == 1)
+            {
+                return Task.FromResult(CreateFunctionCallResponse(
+                    "write-before-rate-limit",
+                    "WriteFile",
+                    new Dictionary<string, object?>
+                    {
+                        ["relativePath"] = "PickleballBooking.Web/ChangedBeforeRateLimit.cs",
+                        ["content"] = "changed"
+                    }));
+            }
+
+            return Task.FromException<ChatResponse>(new HttpRequestException(
+                "Rate limited.",
+                null,
+                System.Net.HttpStatusCode.TooManyRequests));
+        });
+        var agent = new LocalBugFixAgent(fakeModel, fileTools, repositoryTools);
+        var output = new StringWriter();
+
+        await Assert.ThrowsAsync<GeminiRateLimitException>(
+            () => BugFixAgentOutput.RunAndPrintAsync(
+                () => agent.RunAsync("Issue", "Bug description", "requirements", "instructions"),
+                fileTools,
+                output));
+
+        Assert.Contains("Changed files:", output.ToString());
+        Assert.Contains("- PickleballBooking.Web/ChangedBeforeRateLimit.cs", output.ToString());
     }
 
     [Fact]

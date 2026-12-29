@@ -115,13 +115,15 @@ internal static class BugFixAgentProgram
 
         try
         {
-            var summary = await agent.RunAsync(
-                issue.Title,
-                issue.Body,
-                requirements,
-                repositoryInstructions,
-                cancellationSource.Token);
-            PrintSummary(summary);
+            await BugFixAgentOutput.RunAndPrintAsync(
+                () => agent.RunAsync(
+                    issue.Title,
+                    issue.Body,
+                    requirements,
+                    repositoryInstructions,
+                    cancellationSource.Token),
+                fileTools,
+                Console.Out);
             return 0;
         }
         catch (ModelRequestLimitExceededException)
@@ -165,21 +167,4 @@ internal static class BugFixAgentProgram
         }
     }
 
-    private static void PrintSummary(BugFixSummary summary)
-    {
-        Console.WriteLine($"Cause: {summary.Cause}");
-        Console.WriteLine($"Fixed: {summary.Fixed}");
-        Console.WriteLine($"Not fixed: {summary.NotFixed}");
-        Console.WriteLine("Changed files:");
-        if (summary.ChangedFiles.Count == 0)
-        {
-            Console.WriteLine("- None");
-            return;
-        }
-
-        foreach (var path in summary.ChangedFiles)
-        {
-            Console.WriteLine($"- {path}");
-        }
-    }
 }

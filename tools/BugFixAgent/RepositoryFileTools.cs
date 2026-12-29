@@ -4,6 +4,8 @@ namespace PickleballBooking.BugFixAgent;
 
 public sealed class RepositoryFileTools
 {
+    public const int MaximumReadableFileCharacters = 40_000;
+
     private const int MaximumChangedFiles = 8;
     private static readonly string[] WritableDirectories =
     [
@@ -121,7 +123,8 @@ public sealed class RepositoryFileTools
 
         lock (_writeLock)
         {
-            var existingContent = File.Exists(path) ? File.ReadAllText(path) : null;
+            var existingContent = ReadExistingContent(path);
+
             if (string.Equals(existingContent, content, StringComparison.Ordinal))
             {
                 return;
@@ -137,6 +140,35 @@ public sealed class RepositoryFileTools
             File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             _changedFiles.Add(path);
         }
+    }
+
+    private static string? ReadExistingContent(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(path);
+        var buffer = new char[MaximumReadableFileCharacters + 1];
+        var length = 0;
+        while (length < buffer.Length)
+        {
+            var read = reader.Read(buffer, length, buffer.Length - length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            length += read;
+        }
+
+        if (length > MaximumReadableFileCharacters)
+        {
+            throw new ExistingFileTooLargeException(MaximumReadableFileCharacters);
+        }
+
+        return new string(buffer, 0, length);
     }
 
     public IReadOnlyList<string> GetChangedFiles()
@@ -362,3 +394,7 @@ public sealed class RepositoryFileTools
             : path + Path.DirectorySeparatorChar;
     }
 }
+
+internal sealed class ExistingFileTooLargeException(int maximumCharacters)
+    : UnauthorizedAccessException(
+        $"Existing files larger than {maximumCharacters} characters cannot be overwritten.");

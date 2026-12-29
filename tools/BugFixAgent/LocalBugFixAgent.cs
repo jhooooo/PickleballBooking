@@ -28,7 +28,7 @@ public sealed class LocalBugFixAgent
         """;
 
     private static readonly Regex SummaryFieldPattern = new(
-        @"^\s*(Cause|Fixed|Not fixed)\s*:\s*(.*)$",
+        @"^\s*(?:\*\*|__)?(Cause|Fixed|Not fixed)(?:\*\*|__)?\s*:(?:\*\*|__)?\s*(.*)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly AIAgent _agent;
