@@ -64,6 +64,8 @@ Set a Gemini API key locally with user-secrets; do not put it in source control 
 dotnet user-secrets set "Gemini:ApiKey" "<your-Gemini-API-key>" --project .\PickleballBooking.Web
 ```
 
+For a deployed app, configure `Gemini__ApiKey` as a secret environment variable; local user-secrets do not configure the deployed app.
+
 The default model is `gemini-3.1-flash-lite`. To choose another Gemini model:
 
 ```powershell
