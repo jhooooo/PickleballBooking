@@ -1,6 +1,6 @@
-using System.ClientModel;
 using System.Net;
 using System.Runtime.CompilerServices;
+using Google.GenAI;
 using Microsoft.Extensions.AI;
 
 namespace PickleballBooking.BugFixAgent;
@@ -51,14 +51,16 @@ public sealed class ModelRequestLimiter
             {
                 return await base.GetResponseAsync(messages, options, cancellationToken).ConfigureAwait(false);
             }
-            catch (ClientResultException exception) when (exception.Status == 429)
+            catch (ApiException exception) when (exception.StatusCode == 429)
             {
-                throw new GeminiRateLimitException();
+                throw new GeminiRateLimitException(exception.StatusCode, exception.Message);
             }
             catch (HttpRequestException exception)
                 when (exception.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw new GeminiRateLimitException();
+                throw new GeminiRateLimitException(
+                    (int)HttpStatusCode.TooManyRequests,
+                    exception.Message);
             }
         }
 
@@ -74,14 +76,16 @@ public sealed class ModelRequestLimiter
                     base.GetStreamingResponseAsync(messages, options, cancellationToken),
                     cancellationToken);
             }
-            catch (ClientResultException exception) when (exception.Status == 429)
+            catch (ApiException exception) when (exception.StatusCode == 429)
             {
-                throw new GeminiRateLimitException();
+                throw new GeminiRateLimitException(exception.StatusCode, exception.Message);
             }
             catch (HttpRequestException exception)
                 when (exception.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw new GeminiRateLimitException();
+                throw new GeminiRateLimitException(
+                    (int)HttpStatusCode.TooManyRequests,
+                    exception.Message);
             }
         }
 
@@ -97,14 +101,16 @@ public sealed class ModelRequestLimiter
                 {
                     hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
                 }
-                catch (ClientResultException exception) when (exception.Status == 429)
+                catch (ApiException exception) when (exception.StatusCode == 429)
                 {
-                    throw new GeminiRateLimitException();
+                    throw new GeminiRateLimitException(exception.StatusCode, exception.Message);
                 }
                 catch (HttpRequestException exception)
                     when (exception.StatusCode == HttpStatusCode.TooManyRequests)
                 {
-                    throw new GeminiRateLimitException();
+                    throw new GeminiRateLimitException(
+                        (int)HttpStatusCode.TooManyRequests,
+                        exception.Message);
                 }
 
                 if (!hasNext)
@@ -123,9 +129,12 @@ public sealed class ModelRequestLimitExceededException()
 {
 }
 
-public sealed class GeminiRateLimitException()
+public sealed class GeminiRateLimitException(int statusCode, string errorMessage)
     : Exception("Gemini rate limit reached. The run stopped without retrying.")
 {
+    public int StatusCode { get; } = statusCode;
+
+    public string ErrorMessage { get; } = errorMessage;
 }
 
 public sealed class AgentRunTimeoutException()

@@ -1,14 +1,11 @@
-using System.ClientModel;
-using System.ClientModel.Primitives;
+using Google.GenAI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using PickleballBooking.BugFixAgent;
 
 return await BugFixAgentProgram.RunAsync(args);
 
 internal static class BugFixAgentProgram
 {
-    private const string GeminiEndpoint = "https://generativelanguage.googleapis.com/v1beta/openai/";
     private const string DefaultGeminiModel = "gemini-3.1-flash-lite";
     private const string GeminiApiKeyVariable = "GEMINI_API_KEY";
 
@@ -95,14 +92,8 @@ internal static class BugFixAgentProgram
             model = DefaultGeminiModel;
         }
 
-        var openAiClient = new OpenAIClient(
-            new ApiKeyCredential(apiKey),
-            new OpenAIClientOptions
-            {
-                Endpoint = new Uri(GeminiEndpoint),
-                RetryPolicy = new ClientRetryPolicy(maxRetries: 0)
-            });
-        var chatClient = openAiClient.GetChatClient(model).AsIChatClient();
+        using var geminiClient = GeminiClientFactory.CreateClient(apiKey);
+        var chatClient = geminiClient.AsIChatClient(model);
         var agent = new LocalBugFixAgent(chatClient, fileTools, repositoryAgentTools);
 
         using var cancellationSource = new CancellationTokenSource();
@@ -131,9 +122,13 @@ internal static class BugFixAgentProgram
             Console.Error.WriteLine("Stopped: the 20-request model limit was reached.");
             return 1;
         }
-        catch (GeminiRateLimitException)
+        catch (GeminiRateLimitException exception)
         {
-            Console.Error.WriteLine("Gemini rate limit reached. The run stopped without retrying.");
+            Console.Error.WriteLine(GeminiRequestErrorFormatter.Format(
+                exception.StatusCode,
+                exception.ErrorMessage,
+                apiKey));
+            Console.Error.WriteLine("The run stopped without retrying.");
             return 1;
         }
         catch (AgentRunTimeoutException exception)
@@ -146,14 +141,20 @@ internal static class BugFixAgentProgram
             Console.Error.WriteLine("The agent run was cancelled.");
             return 1;
         }
-        catch (ClientResultException)
+        catch (ApiException exception)
         {
-            Console.Error.WriteLine("The Gemini request failed.");
+            Console.Error.WriteLine(GeminiRequestErrorFormatter.Format(
+                exception.StatusCode,
+                exception.Message,
+                apiKey));
             return 1;
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            Console.Error.WriteLine("Gemini could not be reached.");
+            Console.Error.WriteLine(GeminiRequestErrorFormatter.Format(
+                exception.StatusCode is { } statusCode ? (int)statusCode : null,
+                exception.Message,
+                apiKey));
             return 1;
         }
         catch (InvalidOperationException exception)

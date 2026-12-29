@@ -58,6 +58,14 @@ public sealed class RepositoryFileToolsTests : IDisposable
     }
 
     [Fact]
+    public void ListFiles_TreatsDotAsTheRepositoryRoot()
+    {
+        CreateFile("PickleballBooking.Web/BookingService.cs", "court availability");
+
+        Assert.Equal(_tools.ListFiles(), _tools.ListFiles("."));
+    }
+
+    [Fact]
     public void ReadAndWrite_ResolveSymlinksAndJunctionsBeforeApplyingPathRestrictions()
     {
         CreateFile(Path.Combine(_outsideRoot, "outside.cs"), "outside");

@@ -7,7 +7,7 @@ When the repository owner adds the label `agent-fix` to a GitHub issue, an agent
 ## Technology
 
 - .NET 10 console app in `tools/BugFixAgent`, with its own tests.
-- `Microsoft.Agents.AI` and `Microsoft.Agents.AI.OpenAI` with the Gemini API free tier.
+- `Microsoft.Agents.AI` and `Google.GenAI` with the Gemini API free tier. Use Google's `IChatClient` integration, disable automatic retries and continuation requests, and preserve native Gemini tool-call metadata.
 - GitHub Actions for the trigger. Ask before adding anything else.
 
 ## What the agent can do
@@ -24,6 +24,7 @@ When the repository owner adds the label `agent-fix` to a GitHub issue, an agent
 - Block edits to `.github`, `tools`, project files, migrations, settings files and requirements. Block paths that leave the allowed folders.
 - Never delete, skip or weaken a test. Flag any change to an existing test in the pull request.
 - At most 20 model calls, 8 changed files and 15 minutes per run.
+- Each Gemini HTTP request counts toward the 20-request limit; automatic retries and continuation requests are disabled.
 - Never merge, and never push to `main`.
 - Never print or commit a key.
 

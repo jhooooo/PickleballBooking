@@ -37,7 +37,7 @@ public sealed class RepositoryFileTools
 
     public IReadOnlyList<string> ListFiles(string? relativeDirectory = null)
     {
-        var startDirectory = relativeDirectory is null
+        var startDirectory = relativeDirectory is null or "."
             ? _repositoryRoot
             : ResolveForRead(relativeDirectory);
         if (!Directory.Exists(startDirectory))

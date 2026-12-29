@@ -1,6 +1,10 @@
+using System.Net;
 using System.Runtime.CompilerServices;
+using Google.GenAI;
 using Microsoft.Extensions.AI;
 using PickleballBooking.BugFixAgent;
+using GoogleClientOptions = Google.GenAI.Types.ClientOptions;
+using GenerateContentConfig = Google.GenAI.Types.GenerateContentConfig;
 
 namespace PickleballBooking.BugFixAgent.Tests;
 
@@ -102,6 +106,9 @@ public sealed class LocalBugFixAgentTests : IDisposable
         Assert.Equal("None.", summary.NotFixed);
         Assert.Equal(["PickleballBooking.Web/Changed.cs"], summary.ChangedFiles);
         Assert.Equal(4, fakeModel.RequestCount);
+        var googleConfig = Assert.IsType<GenerateContentConfig>(
+            fakeModel.RequestOptions[0]?.RawRepresentationFactory?.Invoke(fakeModel));
+        Assert.Equal(false, googleConfig.AutomaticContinuation);
         Assert.Equal("new source", File.ReadAllText(
             Path.Combine(_repositoryRoot, "PickleballBooking.Web", "Changed.cs")));
         Assert.Contains("Tool call: ReadFile path=.git/config", toolOutput.ToString());
@@ -133,20 +140,43 @@ public sealed class LocalBugFixAgentTests : IDisposable
     }
 
     [Fact]
-    public async Task RunAsync_StopsWithoutRetryingOnRateLimit()
+    public async Task RunAsync_StopsWithoutRetryingOnGoogleRateLimit()
     {
-        var fakeModel = new FakeChatClient((_, _, _) =>
-            Task.FromException<ChatResponse>(new HttpRequestException(
-                "Rate limited.",
-                null,
-                System.Net.HttpStatusCode.TooManyRequests)));
-        using var limitedClient = new ModelRequestLimiter().Wrap(fakeModel);
+        var handler = new StaticResponseHandler(
+            HttpStatusCode.TooManyRequests,
+            """{"error":{"code":429,"message":"quota exceeded","status":"RESOURCE_EXHAUSTED"}}""");
+        using var geminiClient = GeminiClientFactory.CreateClient(
+            "test-api-key",
+            new GoogleClientOptions
+            {
+                HttpClientFactory = () => new HttpClient(handler)
+            });
+        var chatClient = geminiClient.AsIChatClient("gemini-test");
+        var limitedClient = new ModelRequestLimiter().Wrap(chatClient);
 
         var exception = await Assert.ThrowsAsync<GeminiRateLimitException>(
             () => limitedClient.GetResponseAsync([new ChatMessage(ChatRole.User, "fake request")]));
 
+        Assert.Equal(429, exception.StatusCode);
+        Assert.Equal("quota exceeded", exception.ErrorMessage);
         Assert.Equal("Gemini rate limit reached. The run stopped without retrying.", exception.Message);
-        Assert.Equal(1, fakeModel.RequestCount);
+        Assert.Equal(1, handler.RequestCount);
+    }
+
+    [Fact]
+    public void GeminiRequestErrorFormatter_IncludesStatusAndRedactsTheKey()
+    {
+        const string apiKey = "test-key/with-sensitive-value";
+
+        var formatted = GeminiRequestErrorFormatter.Format(
+            403,
+            $"Invalid key: {apiKey}; encoded: {Uri.EscapeDataString(apiKey)}",
+            apiKey);
+
+        Assert.Equal(
+            "Gemini request failed (HTTP 403): Invalid key: [REDACTED]; encoded: [REDACTED]",
+            formatted);
+        Assert.DoesNotContain(apiKey, formatted);
     }
 
     [Fact]
@@ -338,6 +368,27 @@ public sealed class LocalBugFixAgentTests : IDisposable
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, [functionCall]));
     }
 
+    private sealed class StaticResponseHandler(
+        HttpStatusCode statusCode,
+        string responseBody) : HttpMessageHandler
+    {
+        private int _requestCount;
+
+        public int RequestCount => Volatile.Read(ref _requestCount);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref _requestCount);
+            return Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(responseBody)
+            });
+        }
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_repositoryRoot))
@@ -352,6 +403,7 @@ public sealed class LocalBugFixAgentTests : IDisposable
     {
         public int RequestCount { get; private set; }
         public List<ChatMessage> RequestMessages { get; } = [];
+        public List<ChatOptions?> RequestOptions { get; } = [];
 
         public async Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -361,6 +413,7 @@ public sealed class LocalBugFixAgentTests : IDisposable
             RequestCount++;
             var requestMessages = messages.ToArray();
             RequestMessages.AddRange(requestMessages);
+            RequestOptions.Add(options);
             return await getResponse(requestMessages, options, cancellationToken);
         }
 
