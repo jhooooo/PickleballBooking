@@ -109,6 +109,14 @@ public sealed class RepositoryFileToolsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("PickleballBooking.Web/Directory.Build.rsp")]
+    [InlineData("PickleballBooking.Web/App.csproj.user")]
+    public void WriteFile_RejectsUnsupportedFileExtensions(string relativePath)
+    {
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
+    }
+
+    [Theory]
     [InlineData(".github/workflows/ci.yml")]
     [InlineData("tools/agent.cs")]
     [InlineData("PickleballBooking.Web/agent.csproj")]
@@ -119,6 +127,17 @@ public sealed class RepositoryFileToolsTests : IDisposable
     [InlineData("PickleballBooking.Web/appsettings.json")]
     public void WriteFile_RejectsProtectedFilesAndDirectories(string relativePath)
     {
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
+    }
+
+    [Theory]
+    [InlineData("PickleballBooking.Web/SHORT~1/Readable.cs")]
+    [InlineData("PickleballBooking.Web/Read~1.cs")]
+    public void ReadFileAndWriteFile_RejectPathsWithTildeSegments(string relativePath)
+    {
+        CreateFile(relativePath, "restricted marker");
+
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.ReadFile(relativePath));
         Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
     }
 

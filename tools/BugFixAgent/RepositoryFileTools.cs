@@ -108,6 +108,7 @@ public sealed class RepositoryFileTools
         ArgumentNullException.ThrowIfNull(content);
         var path = ResolveForRead(relativePath);
         if (!_writableDirectories.Any(directory => IsStrictlyWithin(directory, path))
+            || !IsWritableFile(path)
             || IsWriteProtected(path))
         {
             throw new UnauthorizedAccessException($"Writes are not allowed for path: {relativePath}");
@@ -145,7 +146,8 @@ public sealed class RepositoryFileTools
             .Replace('/', Path.DirectorySeparatorChar);
         if (Path.IsPathRooted(normalizedPath)
             || normalizedPath.Contains(':')
-            || normalizedPath.Split(Path.DirectorySeparatorChar).Any(segment => segment is "." or ".."))
+            || normalizedPath.Split(Path.DirectorySeparatorChar)
+                .Any(segment => segment is "." or ".." || segment.Contains('~')))
         {
             throw new UnauthorizedAccessException("Only normalized repository-relative paths are allowed.");
         }
@@ -227,6 +229,15 @@ public sealed class RepositoryFileTools
             || name.Equals("global.json", StringComparison.OrdinalIgnoreCase)
             || name.Equals("nuget.config", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("requirements", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsWritableFile(string fullPath)
+    {
+        var extension = Path.GetExtension(fullPath);
+        return extension.Equals(".cs", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".cshtml", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".css", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".js", StringComparison.OrdinalIgnoreCase);
     }
 
     private string ToRepositoryPath(string fullPath)
