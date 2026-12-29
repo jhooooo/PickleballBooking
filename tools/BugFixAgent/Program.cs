@@ -131,6 +131,11 @@ internal static class BugFixAgentProgram
             Console.Error.WriteLine("The run stopped without retrying.");
             return 1;
         }
+        catch (ModelRequestTimeoutException exception)
+        {
+            Console.Error.WriteLine(exception.Message);
+            return 1;
+        }
         catch (AgentRunTimeoutException exception)
         {
             Console.Error.WriteLine(exception.Message);

@@ -140,6 +140,77 @@ public sealed class LocalBugFixAgentTests : IDisposable
     }
 
     [Fact]
+    public async Task ModelRequestLimiter_LogsRequestNumberAndElapsedTime()
+    {
+        var output = new StringWriter();
+        var fakeModel = new FakeChatClient((_, _, cancellationToken) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+        });
+        using var limitedClient = new ModelRequestLimiter(output).Wrap(fakeModel);
+
+        await limitedClient.GetResponseAsync([new ChatMessage(ChatRole.User, "fake request")]);
+
+        Assert.Equal(90, ModelRequestLimiter.RequestTimeoutSeconds);
+        Assert.Equal(1, fakeModel.RequestCount);
+        Assert.Contains("Gemini request #1 starting (run elapsed ", output.ToString());
+        Assert.Contains("Gemini request #1 completed after ", output.ToString());
+        Assert.Contains("s (run elapsed ", output.ToString());
+    }
+
+    [Fact]
+    public async Task ModelRequestLimiter_StopsAndLogsWhenARequestTimesOut()
+    {
+        var output = new StringWriter();
+        var fakeModel = new FakeChatClient(async (_, _, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, "unreachable"));
+        });
+        using var limitedClient = new ModelRequestLimiter(
+            output,
+            TimeSpan.FromMilliseconds(50)).Wrap(fakeModel);
+
+        var exception = await Assert.ThrowsAsync<ModelRequestTimeoutException>(
+            () => limitedClient.GetResponseAsync([new ChatMessage(ChatRole.User, "fake request")]));
+
+        Assert.Equal(1, exception.RequestNumber);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), exception.Timeout);
+        Assert.Contains("exceeded the 0.05-second timeout", exception.Message);
+        Assert.Contains("stopped without retrying", exception.Message);
+        Assert.Equal(1, fakeModel.RequestCount);
+        Assert.Contains("Gemini request #1 starting (run elapsed ", output.ToString());
+        Assert.Contains("Gemini request #1 timed out after ", output.ToString());
+        Assert.Contains("s (run elapsed ", output.ToString());
+    }
+
+    [Fact]
+    public async Task ModelRequestLimiter_StopsAndLogsWhenAStreamingRequestTimesOut()
+    {
+        var output = new StringWriter();
+        var fakeModel = new FakeChatClient(
+            (_, _, _) => Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "unused"))),
+            cancellationToken => WaitForCancellation(cancellationToken));
+        using var limitedClient = new ModelRequestLimiter(
+            output,
+            TimeSpan.FromMilliseconds(50)).Wrap(fakeModel);
+
+        var exception = await Assert.ThrowsAsync<ModelRequestTimeoutException>(async () =>
+        {
+            await foreach (var _ in limitedClient.GetStreamingResponseAsync(
+                [new ChatMessage(ChatRole.User, "fake request")]))
+            {
+            }
+        });
+
+        Assert.Equal(1, exception.RequestNumber);
+        Assert.Equal(1, fakeModel.RequestCount);
+        Assert.Contains("Gemini request #1 starting (run elapsed ", output.ToString());
+        Assert.Contains("Gemini request #1 timed out after ", output.ToString());
+    }
+
+    [Fact]
     public async Task RunAsync_StopsWithoutRetryingOnGoogleRateLimit()
     {
         var handler = new StaticResponseHandler(
@@ -152,7 +223,8 @@ public sealed class LocalBugFixAgentTests : IDisposable
                 HttpClientFactory = () => new HttpClient(handler)
             });
         var chatClient = geminiClient.AsIChatClient("gemini-test");
-        var limitedClient = new ModelRequestLimiter().Wrap(chatClient);
+        var output = new StringWriter();
+        var limitedClient = new ModelRequestLimiter(output).Wrap(chatClient);
 
         var exception = await Assert.ThrowsAsync<GeminiRateLimitException>(
             () => limitedClient.GetResponseAsync([new ChatMessage(ChatRole.User, "fake request")]));
@@ -161,6 +233,8 @@ public sealed class LocalBugFixAgentTests : IDisposable
         Assert.Equal("quota exceeded", exception.ErrorMessage);
         Assert.Equal("Gemini rate limit reached. The run stopped without retrying.", exception.Message);
         Assert.Equal(1, handler.RequestCount);
+        Assert.Contains("Gemini request #1 starting (run elapsed ", output.ToString());
+        Assert.Contains("Gemini request #1 failed after ", output.ToString());
     }
 
     [Fact]
@@ -368,6 +442,13 @@ public sealed class LocalBugFixAgentTests : IDisposable
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, [functionCall]));
     }
 
+    private static async IAsyncEnumerable<ChatResponseUpdate> WaitForCancellation(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        yield break;
+    }
+
     private sealed class StaticResponseHandler(
         HttpStatusCode statusCode,
         string responseBody) : HttpMessageHandler
@@ -398,7 +479,8 @@ public sealed class LocalBugFixAgentTests : IDisposable
     }
 
     private sealed class FakeChatClient(
-        Func<IReadOnlyList<ChatMessage>, ChatOptions?, CancellationToken, Task<ChatResponse>> getResponse)
+        Func<IReadOnlyList<ChatMessage>, ChatOptions?, CancellationToken, Task<ChatResponse>> getResponse,
+        Func<CancellationToken, IAsyncEnumerable<ChatResponseUpdate>>? getStreamingResponse = null)
         : IChatClient
     {
         public int RequestCount { get; private set; }
@@ -424,7 +506,7 @@ public sealed class LocalBugFixAgentTests : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             RequestCount++;
-            return EmptyResponse();
+            return getStreamingResponse?.Invoke(cancellationToken) ?? EmptyResponse(cancellationToken);
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null)
