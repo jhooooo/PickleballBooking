@@ -74,6 +74,27 @@ AI availability searches are limited to 10 requests per minute per visitor IP ad
 
 Without a Gemini key, regular date-based availability remains available and natural-language search is disabled.
 
+## Run the local bug-fix agent
+
+The local agent takes a text file with a title and body, reads `requirements.md` and `.github/copilot-instructions.md`, and uses only the repository file tools. It has no shell, git, or network tools. Writes remain limited by the existing file-tool protections.
+
+Save an issue text file outside the repository, for example as `$env:TEMP\pickleball-booking-issue.txt`:
+
+```text
+Title: Correct the reported booking issue
+
+Body:
+Describe the observed bug and the expected behavior.
+```
+
+Set `GEMINI_API_KEY` in your local environment without adding it to source control, then run from the repository root:
+
+```powershell
+dotnet run --project .\tools\BugFixAgent -- "$env:TEMP\pickleball-booking-issue.txt"
+```
+
+The default model is `gemini-3.1-flash-lite`; set `GEMINI_MODEL` to override it. Each run stops after 20 model requests or 15 minutes, whichever comes first. Gemini rate limits stop the run without retrying. Tool calls print only the tool name and path; the final output includes Cause, Fixed, Not fixed, and the changed-file list recorded by the file tools.
+
 ## Run locally
 
 From the repository root:

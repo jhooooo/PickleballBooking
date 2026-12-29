@@ -116,6 +116,35 @@ public sealed class RepositoryFileToolsTests : IDisposable
         Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
     }
 
+    [Fact]
+    public void WriteFile_RefusesExistingFilesLargerThanTheReadLimit()
+    {
+        var originalContent = new string('a', 40_001);
+        CreateFile("PickleballBooking.Web/Large.cs", originalContent);
+
+        Assert.ThrowsAny<UnauthorizedAccessException>(
+            () => _tools.WriteFile("PickleballBooking.Web/Large.cs", "replacement"));
+
+        Assert.Equal(
+            originalContent,
+            File.ReadAllText(Path.Combine(_repositoryRoot, "PickleballBooking.Web", "Large.cs")));
+        Assert.Empty(_tools.GetChangedFiles());
+    }
+
+    [Fact]
+    public void WriteFile_AllowsReplacingAnExistingFileAtTheReadLimit()
+    {
+        CreateFile("PickleballBooking.Web/Limit.cs", new string('a', 40_000));
+        var replacement = new string('b', 40_000);
+
+        _tools.WriteFile("PickleballBooking.Web/Limit.cs", replacement);
+
+        Assert.Equal(
+            replacement,
+            File.ReadAllText(Path.Combine(_repositoryRoot, "PickleballBooking.Web", "Limit.cs")));
+        Assert.Equal(["PickleballBooking.Web/Limit.cs"], _tools.GetChangedFiles());
+    }
+
     [Theory]
     [InlineData(".github/workflows/ci.yml")]
     [InlineData("tools/agent.cs")]
