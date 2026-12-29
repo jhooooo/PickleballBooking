@@ -139,6 +139,17 @@ public sealed class RepositoryFileTools
         }
     }
 
+    public IReadOnlyList<string> GetChangedFiles()
+    {
+        lock (_writeLock)
+        {
+            return _changedFiles
+                .Select(ToRepositoryPath)
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+    }
+
     private string ResolveForRead(string relativePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
