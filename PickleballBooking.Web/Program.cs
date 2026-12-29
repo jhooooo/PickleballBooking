@@ -18,7 +18,9 @@ if (!string.IsNullOrWhiteSpace(bookingConnectionString))
     builder.Services.AddDbContext<BookingDbContext>(options => options.UseSqlServer(bookingConnectionString));
     builder.Services.AddScoped<IBookingAvailabilityReader, EFBookingAvailabilityReader>();
     builder.Services.AddScoped<AvailabilityService>();
-    builder.Services.AddScoped<AvailabilitySearchService>();
+    builder.Services.AddNaturalLanguageSearch(
+        builder.Configuration["Gemini:ApiKey"],
+        builder.Configuration["Gemini:Model"]);
     builder.Services.AddScoped<IBookingStore, EFBookingStore>();
     builder.Services.AddScoped<BookingService>();
     builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
@@ -27,17 +29,6 @@ if (!string.IsNullOrWhiteSpace(bookingConnectionString))
         })
         .AddEntityFrameworkStores<BookingDbContext>()
         .AddDefaultTokenProviders();
-}
-
-var geminiApiKey = builder.Configuration["Gemini:ApiKey"];
-if (!string.IsNullOrWhiteSpace(geminiApiKey))
-{
-    var geminiModel = builder.Configuration["Gemini:Model"] ?? "gemini-3.1-flash-lite";
-    builder.Services.AddSingleton<IAvailabilityRequestInterpreter>(serviceProvider =>
-        new GeminiAvailabilityRequestInterpreter(
-            geminiApiKey,
-            geminiModel,
-            serviceProvider.GetRequiredService<ILogger<GeminiAvailabilityRequestInterpreter>>()));
 }
 
 var app = builder.Build();
