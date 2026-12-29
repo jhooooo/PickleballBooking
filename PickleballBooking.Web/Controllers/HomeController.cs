@@ -106,7 +106,7 @@ public class HomeController(
         var todayInSingapore = GetTodayInSingapore();
         var model = CreateHomeViewModel(todayInSingapore, todayInSingapore);
         model.IsSearchMode = true;
-        model.SearchError = "You've reached the AI search limit. Please wait a minute or use the date search below.";
+        model.SearchError = "You've reached the AI search limit. Please wait one minute, or search by date below.";
 
         return View("Index", model);
     }

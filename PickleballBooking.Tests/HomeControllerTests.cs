@@ -27,7 +27,7 @@ public sealed class HomeControllerTests
         var model = Assert.IsType<HomeViewModel>(view.Model);
         Assert.True(model.IsSearchMode);
         Assert.Equal(
-            "You've reached the AI search limit. Please wait a minute or use the date search below.",
+            "You've reached the AI search limit. Please wait one minute, or search by date below.",
             model.SearchError);
         Assert.Equal(StatusCodes.Status429TooManyRequests, httpContext.Response.StatusCode);
     }
