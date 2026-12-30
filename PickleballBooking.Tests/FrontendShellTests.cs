@@ -75,7 +75,12 @@ public sealed class FrontendShellTests : IDisposable
     [Fact]
     public async Task Register_ShowsPasswordFormatWhileFillingOutTheForm()
     {
-        using var factory = CreateFactory(Path.Combine(_directory, "missing.json"));
+        using var factory = CreateFactory(Path.Combine(_directory, "missing.json"))
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.UseSetting("ConnectionStrings:Booking", "test-only");
+            });
         using var client = factory.CreateClient();
 
         var html = await client.GetStringAsync("/Account/Register");
