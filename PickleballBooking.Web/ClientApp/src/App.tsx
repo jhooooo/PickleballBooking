@@ -1,12 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-
-type Session = {
-  isAuthenticated: boolean
-  antiforgeryHeaderName: string
-  antiforgeryToken: string
-  today: string
-  maxDate: string
-}
+import { errorMessage, post, request, type Session } from './api'
+import MyBookings from './MyBookings'
 
 type Slot = { courtNumber: number; startHour: number; priceSgd: number }
 type Availability = { date: string; minDate: string; maxDate: string; slots: Slot[] }
@@ -19,30 +13,6 @@ type SearchResult = {
   slots: Slot[]
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, { credentials: 'same-origin', ...options })
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null)
-    if (typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string') {
-      throw new Error(body.message)
-    }
-    throw new Error(`Request failed (${response.status}). Please try again.`)
-  }
-  return response.json() as Promise<T>
-}
-
-function post(session: Session, body?: unknown): RequestInit {
-  return {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', [session.antiforgeryHeaderName]: session.antiforgeryToken },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong. Please try again.'
-}
-
 function bookingDate(date: string): string {
   return new Intl.DateTimeFormat('en-GB', {
     weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
@@ -50,6 +20,30 @@ function bookingDate(date: string): string {
 }
 
 export default function App() {
+  const [path, setPath] = useState(window.location.pathname.toLowerCase())
+  const [bookingNotice, setBookingNotice] = useState('')
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPath(window.location.pathname.toLowerCase())
+      setBookingNotice('')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  function showBookings(message: string) {
+    window.history.pushState(null, '', '/Bookings/Mine')
+    setBookingNotice(message)
+    setPath('/bookings/mine')
+  }
+
+  return path === '/bookings/mine'
+    ? <MyBookings initialNotice={bookingNotice} />
+    : <Home onBooked={showBookings} />
+}
+
+function Home({ onBooked }: { onBooked: (message: string) => void }) {
   const [session, setSession] = useState<Session | null>(null)
   const [availability, setAvailability] = useState<Availability | null>(null)
   const [date, setDate] = useState('')
@@ -123,10 +117,7 @@ export default function App() {
       const result = await request<{ message: string }>('/api/bookings', post(session, {
         date: selectedDate, courtNumber: slot.courtNumber, startHour: slot.startHour,
       }))
-      setNotice(result.message)
-      const refreshed = await request<Availability>(`/api/availability?date=${encodeURIComponent(selectedDate)}`)
-      setAvailability(refreshed)
-      setSearchResult(null)
+      onBooked(result.message)
     } catch (reason) {
       setError(errorMessage(reason))
     } finally {

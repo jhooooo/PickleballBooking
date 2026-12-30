@@ -39,6 +39,18 @@ public sealed class ApiPipelineTests
         Assert.Contains("/Account/Login", page.Headers.Location!.ToString());
     }
 
+    [Fact]
+    public async Task SignedIn_MyBookingsRendersReactShell()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient("user-a");
+
+        var page = await client.GetAsync("/Bookings/Mine");
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("<div id=\"root\">", await page.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

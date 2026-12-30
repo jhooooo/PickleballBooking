@@ -18,6 +18,7 @@ function json(data: unknown, status = 200) {
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  window.history.replaceState(null, '', '/')
 })
 
 describe('Home', () => {
@@ -80,10 +81,15 @@ describe('Home', () => {
     await waitFor(() => expect(fetchMock).not.toHaveBeenCalledWith('/api/bookings', expect.anything()))
   })
 
-  it('books only after confirmation and refreshes availability', async () => {
+  it('books only after confirmation and opens my bookings', async () => {
     const fetchMock = vi.fn((url: string) => Promise.resolve(json(
       url === '/api/session' ? session : url === '/api/bookings'
-        ? { message: 'Your court is booked.' } : availability,
+        ? [] : availability,
+    )))
+    fetchMock.mockImplementation((url: string, options?: RequestInit) => Promise.resolve(json(
+      url === '/api/session' ? session : url === '/api/bookings'
+        ? options?.method === 'POST' ? { message: 'Your court is booked.' } : []
+        : availability,
     )))
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -97,6 +103,7 @@ describe('Home', () => {
       headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'token' }),
       body: JSON.stringify({ date: '2027-01-08', courtNumber: 1, startHour: 15 }),
     }))
-    expect(fetchMock).toHaveBeenCalledWith('/api/availability?date=2027-01-08', expect.anything())
+    expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/Bookings/Mine')
   })
 })
