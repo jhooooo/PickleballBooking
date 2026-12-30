@@ -134,7 +134,7 @@
                                                 <span class="grid-slot-price">SGD @slot.PriceSgd.ToString("0", CultureInfo.InvariantCulture)</span>
                                                 @if (Model.CanBook)
                                                 {
-                                                    <form asp-controller="Bookings" asp-action="Create" method="post" onsubmit="return confirm('Are you sure you want to book Court @courtNumber on @(Model.SelectedDate.ToString("ddd d MMM yyyy")) at @(hour):00 to @(hour+1):00?');">
+                                                    <form asp-controller="Bookings" asp-action="Create" method="post" onsubmit="return confirm('Confirm booking: Court @courtNumber, @(Model.SelectedDate.ToString("ddd d MMM yyyy")), @(hour):00–@(hour+1):00.');">
                                                         <input type="hidden" name="Date" value="@selectedDateValue" />
                                                         <input type="hidden" name="CourtNumber" value="@courtNumber" />
                                                         <input type="hidden" name="StartHour" value="@hour" />
