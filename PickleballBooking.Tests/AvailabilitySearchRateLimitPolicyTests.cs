@@ -2,7 +2,7 @@ using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
-using PickleballBooking.Web.Controllers;
+using PickleballBooking.Web.Controllers.Api;
 using PickleballBooking.Web.Features.NaturalLanguageSearch;
 
 namespace PickleballBooking.Tests;
@@ -53,7 +53,7 @@ public sealed class AvailabilitySearchRateLimitPolicyTests
     [Fact]
     public void SearchAction_UsesAvailabilitySearchRateLimitPolicy()
     {
-        var searchAction = typeof(HomeController).GetMethod(nameof(HomeController.Search));
+        var searchAction = typeof(AvailabilityApiController).GetMethod(nameof(AvailabilityApiController.Search));
 
         Assert.NotNull(searchAction);
         var rateLimitAttribute = Assert.Single(

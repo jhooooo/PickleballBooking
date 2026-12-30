@@ -144,11 +144,7 @@ public sealed class ApiPipelineTests
         var error = await api.Content.ReadFromJsonAsync<ApiError>();
         Assert.Equal("rate_limited", error!.Code);
 
-        // The limit is shared, so the normal page is limited as well.
-        var page = await client.PostAsync("/Home/Search", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["searchRequest"] = "tomorrow 7pm"
-        }));
+        var page = await client.GetAsync("/Home/RateLimitNotice?statusCode=429");
         Assert.Equal(HttpStatusCode.TooManyRequests, page.StatusCode);
         Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
         Assert.Contains("AI search limit", await page.Content.ReadAsStringAsync());

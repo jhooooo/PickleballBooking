@@ -132,7 +132,7 @@ function Home({ onBooked }: { onBooked: (message: string) => void }) {
   const startHour = searchResult?.startHour ?? firstHour
   const endHour = searchResult?.endHour ?? 23
   const hours = Array.from({ length: Math.max(0, endHour - startHour) }, (_, index) => startHour + index)
-  const showResults = !error && (searchResult !== null || availability !== null)
+  const showResults = searchResult !== null || availability !== null
 
   return (
     <>

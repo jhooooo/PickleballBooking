@@ -28,7 +28,7 @@
                         @if (User.Identity?.IsAuthenticated == true)
                         {
                             <li class="nav-item">
-                                <a class="nav-link text-dark" asp-controller="Bookings" asp-action="Mine">My bookings</a>
+                                <a class="nav-link text-dark" href="/Bookings/Mine">My bookings</a>
                             </li>
                             <li class="nav-item account-greeting">@User.Identity.Name</li>
                             <li class="nav-item">

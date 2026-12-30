@@ -8,6 +8,8 @@ public sealed class AppController(FrontendAssetResolver assets) : Controller
 {
     [HttpGet("/app")]
     [HttpGet("/")]
+    [HttpGet("/Home")]
+    [HttpGet("/Home/Index")]
     public IActionResult Index()
     {
         return View(assets.Resolve());

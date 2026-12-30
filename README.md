@@ -19,7 +19,8 @@ I started with the concept, writing and refining the requirements before buildin
 
 ## Technology
 
-- .NET 10, ASP.NET Core MVC and Identity
+- .NET 10, ASP.NET Core and Identity
+- React and TypeScript with Vite
 - SQL Server and Entity Framework Core
 - xUnit
 - GitHub Actions CI on pushes and pull requests
@@ -57,7 +58,7 @@ Without a configured connection string, the website can start, but account and l
 
 ## Natural-language availability search
 
-The optional search box interprets natural-language date and time requests with Microsoft Agent Framework and Gemini. It only interprets the request; the existing availability service validates the date and returns free slots. Morning, afternoon, evening, and night searches use the ranges documented in [requirements.md](./requirements.md); an exact time selects one hour, while a date without a time shows all free slots for that day. Search displays the interpreted range and does not create a booking. A player must still choose a slot and explicitly submit its separate booking form.
+The optional search box interprets natural-language date and time requests with Microsoft Agent Framework and Gemini. It only interprets the request; the existing availability service validates the date and returns free slots. Morning, afternoon, evening, and night searches use the ranges documented in [requirements.md](./requirements.md); an exact time selects one hour, while a date without a time shows all free slots for that day. Search displays the interpreted range and does not create a booking. A player must still choose a slot and confirm the booking.
 
 Set a Gemini API key locally with user-secrets; do not put it in source control or GitHub Actions:
 
@@ -83,7 +84,7 @@ The Azure workflow runs only after the `CI` workflow succeeds for a push to `mai
 
 ## JSON endpoints
 
-The React front end (built in steps) uses these endpoints, which call the same services as the Razor pages: `GET /api/session` (sign-in state and anti-forgery token), `GET /api/availability?date=`, `POST /api/availability/search`, `GET /api/bookings`, `POST /api/bookings` and `POST /api/bookings/{id}/cancel`. Every POST must send the token from `/api/session` in the `X-CSRF-TOKEN` header. Unauthenticated calls get 401 JSON instead of a redirect, the AI search keeps its 429 limit with a JSON message, and unhandled errors return a JSON 500.
+The React front end uses these endpoints, which call the existing services: `GET /api/session` (sign-in state and anti-forgery token), `GET /api/availability?date=`, `POST /api/availability/search`, `GET /api/bookings`, `POST /api/bookings` and `POST /api/bookings/{id}/cancel`. Every POST must send the token from `/api/session` in the `X-CSRF-TOKEN` header. Unauthenticated calls get 401 JSON instead of a redirect, the AI search keeps its 429 limit with a JSON message, and unhandled errors return a JSON 500.
 
 ## Run the local bug-fix agent
 
@@ -134,9 +135,9 @@ dotnet run --project .\PickleballBooking.Web --launch-profile http
 
 Open [http://localhost:5125](http://localhost:5125).
 
-## React front end (in progress)
+## React front end
 
-The React and TypeScript app lives in `PickleballBooking.Web/ClientApp` (Vite). It is served by the same ASP.NET Core app through a Razor shell at `/app`; the existing MVC pages are unchanged. Sign-in and register stay Razor.
+The React and TypeScript app lives in `PickleballBooking.Web/ClientApp` (Vite). It is served by the same ASP.NET Core app through a Razor shell at `/` and `/Bookings/Mine` (also available at `/app`). Sign-in and register stay Razor. Booking and cancellation require browser confirmation; cancellation is offered only when the service says it is allowed.
 
 ```powershell
 cd .\PickleballBooking.Web\ClientApp
@@ -146,7 +147,7 @@ npm run lint; npm run typecheck; npm test
 ```
 
 - Node is pinned in `ClientApp/.nvmrc`. CI, the bug-fix agent Test job and the Azure workflow all read that file (`node-version-file`), so there is one place to change it. All npm packages are pinned to exact versions.
-- If the bundle has not been built, `/app` shows a "has not been built" message instead of failing.
+- If the bundle has not been built, the shell shows a "has not been built" message instead of failing.
 - For hot reload, run `npm run dev` and start the app in Development with `Vite__DevServerUrl=http://localhost:5173`.
 - The workflows build the front end before the .NET build, because the static asset mapping reads `wwwroot` at build time. The Azure workflow also checks that `wwwroot/app/manifest.json` and the built script are in the publish output.
 

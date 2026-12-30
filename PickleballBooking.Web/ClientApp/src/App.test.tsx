@@ -56,6 +56,27 @@ describe('Home', () => {
     }))
   })
 
+  it.each([[7, 12], [12, 18], [18, 21], [19, 23], [19, 20], [null, null]])(
+    'renders exactly the hours in search range %s to %s',
+    async (startHour, endHour) => {
+      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(json(
+        url === '/api/session' ? session : url === '/api/availability' ? availability : {
+          date: '2027-01-08', startHour, endHour, displayRange: null,
+          message: 'Found a matching slot.', slots: availability.slots,
+        },
+      ))))
+      render(<App />)
+      await screen.findByText('SGD 50')
+      fireEvent.click(screen.getByRole('button', { name: 'Find matching slots' }))
+      await screen.findByText('Found a matching slot.')
+      const actual = screen.getAllByRole('rowheader').map(row => row.textContent)
+      const first = startHour ?? 7
+      const last = endHour ?? 23
+      const expected = Array.from({ length: last - first }, (_, index) => `${String(first + index).padStart(2, '0')}:00`)
+      expect(actual).toEqual(expected)
+    },
+  )
+
   it('shows the 429 message and allows another date search', async () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(
       url === '/api/availability/search' ? json({ message: 'Please wait one minute, or search by date below.' }, 429)
@@ -105,5 +126,19 @@ describe('Home', () => {
     }))
     expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/Bookings/Mine')
+  })
+
+  it('keeps the availability grid visible when a booking fails', async () => {
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(
+      url === '/api/bookings' ? json({ message: 'That slot was just booked. Choose another.' }, 409)
+        : json(url === '/api/session' ? session : availability),
+    )))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<App />)
+    await screen.findByText('SGD 50')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Book' })[0])
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('That slot was just booked.')
+    expect(screen.getByRole('region', { name: 'Timeslots by court' })).toBeInTheDocument()
   })
 })

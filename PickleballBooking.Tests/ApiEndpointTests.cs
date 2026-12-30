@@ -94,6 +94,44 @@ public sealed class ApiEndpointTests
         Assert.Equal(503, Assert.IsType<ObjectResult>(withoutGemini.Result).StatusCode);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task MissingGeminiRegistration_StillAllowsDateAvailabilityAndReportsSearchUnavailable(string? apiKey)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(new FixedTimeProvider(NowUtc));
+        services.AddSingleton<IBookingAvailabilityReader>(new FakeStore());
+        services.AddScoped<AvailabilityService>();
+        services.AddNaturalLanguageSearch(apiKey, null);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var controller = ActivatorUtilities.CreateInstance<AvailabilityApiController>(scope.ServiceProvider);
+
+        var available = Assert.IsType<AvailabilityResponse>((await controller.Get(null, default)).Value);
+        Assert.NotEmpty(available.Slots);
+        var search = await controller.Search(new SearchRequest { Request = "tomorrow" }, default);
+        var error = Assert.IsType<ApiError>(Assert.IsType<ObjectResult>(search.Result).Value);
+        Assert.Equal("Natural-language search is unavailable until Gemini is configured.", error.Message);
+    }
+
+    [Fact]
+    public void ConfiguredGeminiKey_RegistersNaturalLanguageSearchForTheApi()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(new FixedTimeProvider(NowUtc));
+        services.AddSingleton<IBookingAvailabilityReader>(new FakeStore());
+        services.AddScoped<AvailabilityService>();
+        services.AddNaturalLanguageSearch("test-key", null);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<AvailabilitySearchService>(scope.ServiceProvider.GetRequiredService<AvailabilitySearchService>());
+    }
+
     [Fact]
     public async Task Search_ReturnsMatchingSlotsWithTheInterpretedRange()
     {
@@ -202,6 +240,23 @@ public sealed class ApiEndpointTests
     }
 
     [Fact]
+    public async Task Mine_MapsPastOngoingAndFutureBookings()
+    {
+        var store = new FakeStore();
+        store.Bookings.Add(NewBooking(1, "user-a", NowUtc.AddHours(-1)));
+        store.Bookings.Add(NewBooking(2, "user-a", NowUtc));
+        store.Bookings.Add(NewBooking(3, "user-a", NowUtc.AddHours(1)));
+        var controller = CreateBookings(store, "user-a");
+
+        var result = await controller.Mine(default);
+
+        var bookings = Assert.IsAssignableFrom<IReadOnlyCollection<BookingResponse>>(result.Value);
+        Assert.Equal(3, bookings.Count);
+        Assert.Equal(new long[] { 1, 2, 3 }, bookings.Select(booking => booking.Id));
+        Assert.All(bookings, booking => Assert.False(booking.CanCancel));
+    }
+
+    [Fact]
     public void CanCancel_IncludesExactlyTwentyFiveHoursBeforeStart()
     {
         var service = new BookingService(CreateAvailability(), new FakeStore(), new FixedTimeProvider(NowUtc));
@@ -229,6 +284,10 @@ public sealed class ApiEndpointTests
         if (expectedCode is not null)
         {
             Assert.Equal(expectedCode, Assert.IsType<ApiError>(objectResult.Value).Code);
+        }
+        else
+        {
+            Assert.Equal("Your booking was cancelled. The court is open again.", Assert.IsType<MessageResponse>(objectResult.Value).Message);
         }
 
         Assert.Equal("user-a", store.CancelledUserId);
