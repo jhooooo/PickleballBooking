@@ -6,6 +6,7 @@ namespace PickleballBooking.Web.Controllers;
 public sealed class AppController(FrontendAssetResolver assets) : Controller
 {
     [HttpGet("/app")]
+    [HttpGet("/")]
     public IActionResult Index()
     {
         return View(assets.Resolve());

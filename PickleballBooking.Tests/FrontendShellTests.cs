@@ -60,6 +60,19 @@ public sealed class FrontendShellTests : IDisposable
     }
 
     [Fact]
+    public async Task Home_RendersTheReactShell()
+    {
+        using var factory = CreateFactory(Path.Combine(_directory, "missing.json"));
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/");
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<div id=\"root\">", html);
+    }
+
+    [Fact]
     public async Task App_ExplainsHowToBuildWhenTheFrontEndIsMissing()
     {
         using var factory = CreateFactory(Path.Combine(_directory, "missing.json"));
