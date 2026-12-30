@@ -107,6 +107,12 @@ dotnet run --project .\tools\BugFixAgent -- "$env:TEMP\pickleball-booking-issue.
 
 The default model is `gemini-3.1-flash-lite`; set `GEMINI_MODEL` to override it. Each run stops after 20 model requests or 15 minutes, whichever comes first. Gemini rate limits stop the run without retrying. Tool calls print only the tool name and path; the final output includes Cause, Fixed, Not fixed, and the changed-file list recorded by the file tools. Add `--summary-file <json-file>` after the issue file to also write the summary as JSON.
 
+## Manual Copilot backup
+
+When Gemini is unavailable, open this repository in VS Code, start a new Copilot chat, select **backup-bug-fixer** in the agent picker, and choose an available non-Gemini model. Describe the bug or paste the issue. The agent investigates and proposes a plan; approve it before it changes files. Review its changes and test results, then commit or push them yourself.
+
+This is a manual alternative, not automatic failover for the GitHub workflow. Its limits in [`.github/agents/bug-fixer.agent.md`](.github/agents/bug-fixer.agent.md) are instructions to Copilot, not the enforced file-tool and patch-validator protections of the Gemini agent. Review tool actions and the diff.
+
 ## Bug-fix agent workflow
 
 [`.github/workflows/bugfix-agent.yml`](.github/workflows/bugfix-agent.yml) runs when the repository owner adds the `agent-fix` label to an issue. Labels added by anyone else do nothing. It has three separate jobs:
