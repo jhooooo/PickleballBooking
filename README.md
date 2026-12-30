@@ -144,4 +144,4 @@ $env:PICKLEBALLBOOKING_TEST_SQLSERVER = 'Server=.\SQLEXPRESS;Database=master;Tru
 dotnet test .\PickleballBooking.slnx --configuration Release --no-build
 ```
 
-CI supplies its own disposable SQL Server service container. Add a strong throwaway password as the repository Actions secret `PICKLEBALLBOOKING_CI_SQL_PASSWORD` under **Settings → Secrets and variables → Actions**. The workflow uses it only for that container; it is not the application's database credential. Tests fail if SQL Server is unavailable or the secret is missing.
+CI supplies its own disposable SQL Server service container. Add a strong throwaway password as the repository Actions secret `PICKLEBALLBOOKING_CI_SQL_PASSWORD` under **Settings → Secrets and variables → Actions**. The workflow uses it only for that container; it is not the application's database credential. Tests fail if SQL Server is unavailable or the secret is missing. The SQL Server container has a health check, so a secret that SQL Server rejects (at least 8 characters with 3 of: upper case, lower case, digit, symbol) fails the job at startup with an unhealthy-container error. The same applies to `BUGFIX_CI_SQL_PASSWORD`.
