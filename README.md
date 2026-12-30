@@ -77,6 +77,10 @@ AI availability searches are limited to 10 requests per minute. By default the l
 
 Without a Gemini key, regular date-based availability remains available and natural-language search is disabled.
 
+## Branch cleanup
+
+GitHub deletes a pull request's branch automatically when the pull request is merged, through the repository setting **Settings → General → Pull Requests → Automatically delete head branches** (turn it on by hand). The pull request keeps a **Restore branch** button. Delete your local copy with `git branch -d <branch>` and `git fetch --prune`.
+
 ## Azure deployment
 
 The Azure workflow runs only after the `CI` workflow succeeds for a push to `main`, and it deploys the exact commit CI tested. There is no manual trigger; to redeploy, re-run the `CI` run for that commit.
@@ -123,6 +127,7 @@ Settings to change by hand in GitHub:
 - Settings > Actions > General > Workflow permissions: allow GitHub Actions to create and approve pull requests.
 - Create the issue label `agent-fix`.
 - Protect `main`: require a pull request and the `build-and-test` check, and block direct and force pushes.
+- Turn on **Settings → General → Pull Requests → Automatically delete head branches**.
 
 ## Run locally
 
