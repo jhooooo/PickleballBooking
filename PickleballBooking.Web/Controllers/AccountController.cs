@@ -114,7 +114,7 @@ public sealed class AccountController(
             logger.LogInformation(SignInSucceededEvent, "Sign-in succeeded.");
             return Url.IsLocalUrl(model.ReturnUrl)
                 ? LocalRedirect(model.ReturnUrl!)
-                : RedirectToAction("Index", "Home");
+                : LocalRedirect("/");
         }
 
         if (result.IsLockedOut)
@@ -146,7 +146,7 @@ public sealed class AccountController(
             return IdentityUnavailable(nameof(Logout));
         }
 
-        return RedirectToAction("Index", "Home");
+        return LocalRedirect("/");
     }
 
     private IActionResult IdentityUnavailable(string operation)

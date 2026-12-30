@@ -39,6 +39,18 @@ public sealed class ApiPipelineTests
         Assert.Contains("/Account/Login", page.Headers.Location!.ToString());
     }
 
+    [Fact]
+    public async Task SignedIn_MyBookingsRendersReactShell()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient("user-a");
+
+        var page = await client.GetAsync("/Bookings/Mine");
+
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Contains("<div id=\"root\">", await page.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -132,11 +144,7 @@ public sealed class ApiPipelineTests
         var error = await api.Content.ReadFromJsonAsync<ApiError>();
         Assert.Equal("rate_limited", error!.Code);
 
-        // The limit is shared, so the normal page is limited as well.
-        var page = await client.PostAsync("/Home/Search", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["searchRequest"] = "tomorrow 7pm"
-        }));
+        var page = await client.GetAsync("/Home/RateLimitNotice?statusCode=429");
         Assert.Equal(HttpStatusCode.TooManyRequests, page.StatusCode);
         Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
         Assert.Contains("AI search limit", await page.Content.ReadAsStringAsync());

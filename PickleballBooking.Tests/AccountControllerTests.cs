@@ -2,7 +2,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -180,6 +183,43 @@ public sealed class AccountControllerTests
         Assert.Equal(0, signInManager.SignInCalls);
     }
 
+    [Theory]
+    [InlineData(null, "/")]
+    [InlineData("https://example.com", "/")]
+    [InlineData("/Bookings/Mine", "/Bookings/Mine")]
+    public async Task Login_SuccessRedirectsToLocalReturnUrlOrReactHome(string? returnUrl, string expected)
+    {
+        var userManager = new StubUserManager(IdentityResult.Success);
+        var controller = new AccountController(
+            NullLogger<AccountController>.Instance,
+            userManager,
+            new StubSignInManager(userManager, IdentitySignInResult.Success))
+        {
+            Url = new UrlHelper(new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor()))
+        };
+
+        var result = await controller.Login(new LoginViewModel
+        {
+            Email = "player@example.com",
+            Password = "password",
+            ReturnUrl = returnUrl
+        });
+
+        Assert.Equal(expected, Assert.IsType<LocalRedirectResult>(result).Url);
+    }
+
+    [Fact]
+    public async Task Logout_RedirectsToReactHome()
+    {
+        var userManager = new StubUserManager(IdentityResult.Success);
+        var controller = new AccountController(
+            NullLogger<AccountController>.Instance,
+            userManager,
+            new StubSignInManager(userManager, IdentitySignInResult.Success));
+
+        Assert.Equal("/", Assert.IsType<LocalRedirectResult>(await controller.Logout()).Url);
+    }
+
     [Fact]
     public async Task Register_LogsIdentityErrorCodesWithoutLoggingEmailOrErrorDescription()
     {
@@ -280,6 +320,8 @@ public sealed class AccountControllerTests
             LockoutOnFailure = lockoutOnFailure;
             return Task.FromResult(signInResult);
         }
+
+        public override Task SignOutAsync() => Task.CompletedTask;
     }
 
     private sealed class StubUserStore : IUserStore<IdentityUser>
