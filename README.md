@@ -95,7 +95,25 @@ Set `GEMINI_API_KEY` in your local environment without adding it to source contr
 dotnet run --project .\tools\BugFixAgent -- "$env:TEMP\pickleball-booking-issue.txt"
 ```
 
-The default model is `gemini-3.1-flash-lite`; set `GEMINI_MODEL` to override it. Each run stops after 20 model requests or 15 minutes, whichever comes first. Gemini rate limits stop the run without retrying. Tool calls print only the tool name and path; the final output includes Cause, Fixed, Not fixed, and the changed-file list recorded by the file tools.
+The default model is `gemini-3.1-flash-lite`; set `GEMINI_MODEL` to override it. Each run stops after 20 model requests or 15 minutes, whichever comes first. Gemini rate limits stop the run without retrying. Tool calls print only the tool name and path; the final output includes Cause, Fixed, Not fixed, and the changed-file list recorded by the file tools. Add `--summary-file <json-file>` after the issue file to also write the summary as JSON.
+
+## Bug-fix agent workflow
+
+[`.github/workflows/bugfix-agent.yml`](.github/workflows/bugfix-agent.yml) runs when the repository owner adds the `agent-fix` label to an issue. Labels added by anyone else do nothing. It has three separate jobs:
+
+1. **Fix** runs the agent on the `main` commit with the Gemini key and read-only access, then uploads a patch (`git add -A`, then `git diff --cached --binary`, so new files are included).
+2. **Test** has no Gemini key and no write access. It checks the patch, applies it, then builds and runs all tests against SQL Server.
+3. **Publish** always runs for the owner's label. It rechecks the patch (same hash as Fix; only `.cs`, `.cshtml`, `.css` and `.js` files in `PickleballBooking.Web` and `PickleballBooking.Tests`; at most 8 files; no deletes or renames). If Fix and Test passed, it opens a pull request from `agent/issue-N`; it never merges or pushes to `main`. It always comments on the issue with the outcome. The pull request is titled and flagged when it changes existing tests.
+
+A pull request opened with the default `GITHUB_TOKEN` does not start `build-and-test` by itself: GitHub creates the run but holds it until a person with write access selects **Approve workflows to run** in the pull request.
+
+Settings to change by hand in GitHub:
+
+- Add the Actions secret `GEMINI_API_KEY`.
+- Add the Actions secret `BUGFIX_CI_SQL_PASSWORD`: a throwaway SQL Server `sa` password used only by this workflow's Test job. Do not reuse another password.
+- Settings > Actions > General > Workflow permissions: allow GitHub Actions to create and approve pull requests.
+- Create the issue label `agent-fix`.
+- Protect `main`: require a pull request and the `build-and-test` check, and block direct and force pushes.
 
 ## Run locally
 

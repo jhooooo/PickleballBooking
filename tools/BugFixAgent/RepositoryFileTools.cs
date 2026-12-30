@@ -6,7 +6,7 @@ public sealed class RepositoryFileTools
 {
     public const int MaximumReadableFileCharacters = 40_000;
 
-    private const int MaximumChangedFiles = 8;
+    public const int MaximumChangedFiles = 8;
     private static readonly string[] WritableDirectories =
     [
         "PickleballBooking.Web",
@@ -250,12 +250,33 @@ public sealed class RepositoryFileTools
     {
         var relativePath = Path.GetRelativePath(_repositoryRoot, fullPath);
         return relativePath.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar])
-            .Any(segment =>
-                segment.Equals(".github", StringComparison.OrdinalIgnoreCase)
-                || segment.Equals("tools", StringComparison.OrdinalIgnoreCase)
-                || segment.Equals("migrations", StringComparison.OrdinalIgnoreCase)
-                || IsReadProtectedSegment(segment)
-                || IsProjectOrRequirementsFile(segment));
+            .Any(IsWriteProtectedSegment);
+    }
+
+    private static bool IsWriteProtectedSegment(string segment)
+    {
+        return segment.Equals(".github", StringComparison.OrdinalIgnoreCase)
+            || segment.Equals("tools", StringComparison.OrdinalIgnoreCase)
+            || segment.Equals("migrations", StringComparison.OrdinalIgnoreCase)
+            || IsReadProtectedSegment(segment)
+            || IsProjectOrRequirementsFile(segment);
+    }
+
+    // Applies the agent's write policy to a git-style, forward-slash repository path.
+    public static bool IsAllowedPatchPath(string repositoryPath)
+    {
+        if (string.IsNullOrEmpty(repositoryPath)
+            || repositoryPath.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-' or '/')))
+        {
+            return false;
+        }
+
+        var segments = repositoryPath.Split('/');
+        return segments.Length >= 2
+            && WritableDirectories.Contains(segments[0], StringComparer.Ordinal)
+            && segments.All(segment => segment.Length > 0 && segment is not ("." or "..") && !segment.Contains('~'))
+            && !segments.Any(IsWriteProtectedSegment)
+            && IsWritableFile(segments[^1]);
     }
 
     private static bool IsProjectOrRequirementsFile(string name)
