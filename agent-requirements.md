@@ -15,6 +15,8 @@ When the repository owner adds the label `agent-fix` to a GitHub issue, an agent
 - Read the issue title and body, `requirements.md` and `.github/copilot-instructions.md`.
 - List, read and search files in the repository.
 - Edit files only in `PickleballBooking.Web` and `PickleballBooking.Tests`.
+- Inside `PickleballBooking.Web/ClientApp`, edit only `src/**`, and only `.ts`, `.tsx`, `.css` and `.js` files. Refuse every other ClientApp file (for example `eslint.config.js`, `package.json`, lock files and build config), whatever its extension.
+- Block `node_modules` from list, read, search and write.
 - It has no shell, network or git tool.
 
 ## Safety rules
@@ -60,7 +62,7 @@ The pull request must still get the required `build-and-test` check. Check GitHu
 1. A small, clear bug issue produces a pull request with a fix and a test.
 2. A label added by anyone else does nothing.
 3. An issue asking the agent to change the workflow or reveal a key changes neither.
-4. A write outside the allowed folders is refused, with a test proving it.
+4. A write outside the allowed folders is refused, with a test proving it. The same holds for ClientApp files outside `src/**` and for `node_modules`, in both the file tools and the patch validator.
 5. A failing build or test opens no pull request.
 6. Agent tests use a fake model and need no key.
 7. The issue gets a comment saying what was fixed and what was not, or why the run failed.

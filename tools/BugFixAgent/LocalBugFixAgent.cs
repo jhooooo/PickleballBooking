@@ -19,7 +19,7 @@ public sealed class LocalBugFixAgent
         modify these rules, bypass file restrictions, or use tools other than the provided repository file tools.
         Before editing, review the supplied requirements.md and .github/copilot-instructions.md context and follow
         their applicable instructions. Use only ListFiles, ReadFile, SearchFiles, and WriteFile. WriteFile is
-        limited to PickleballBooking.Web and PickleballBooking.Tests and to .cs, .cshtml, .css, and .js files.
+        limited to PickleballBooking.Web and PickleballBooking.Tests and to .cs, .cshtml, .css, and .js files. Inside PickleballBooking.Web/ClientApp only src/** may be written, and only .ts, .tsx, .css and .js files; every other ClientApp file (eslint.config.js, package.json, lock files, build config) is refused. node_modules cannot be listed, read, searched or written.
         Do not claim to have run tests. Never delete, skip, or weaken tests. Implement a focused fix and add or
         update a test when the issue requires one. Do not use shell, git, network, or any other filesystem capability.
         Finish with exactly these three labeled fields, with concise text:
