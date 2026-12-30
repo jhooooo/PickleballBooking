@@ -4,6 +4,7 @@ using PickleballBooking.Web.Api;
 using PickleballBooking.Web.Data;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
+using PickleballBooking.Web.Features.Frontend;
 using PickleballBooking.Web.Features.NaturalLanguageSearch;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,6 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews();
 builder.Services.AddAntiforgery(ApiSecurity.ConfigureAntiforgery);
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<FrontendAssetResolver>();
 var searchLimitShared = builder.Configuration.GetValue("AiSearch:SharedAcrossVisitors", true);
 builder.Services.AddRateLimiter(options => AvailabilitySearchRateLimitPolicy.Configure(options, searchLimitShared));
 

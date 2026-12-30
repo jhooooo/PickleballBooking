@@ -34,8 +34,28 @@ jobs:
         with:
           dotnet-version: '10.x'
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: PickleballBooking.Web/ClientApp/.nvmrc
+          cache: npm
+          cache-dependency-path: PickleballBooking.Web/ClientApp/package-lock.json
+
+      - name: Install front end packages
+        run: npm ci
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Build front end
+        run: npm run build
+        working-directory: PickleballBooking.Web/ClientApp
+
       - name: Publish web application
         run: dotnet publish ./PickleballBooking.Web/PickleballBooking.Web.csproj --configuration Release --output ./publish
+
+      - name: Verify the front end is in the publish output
+        run: |
+          test -f ./publish/wwwroot/app/manifest.json
+          ls ./publish/wwwroot/app/assets/*.js
 
       - name: Upload published application
         uses: actions/upload-artifact@v4

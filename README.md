@@ -29,6 +29,7 @@ I started with the concept, writing and refining the requirements before buildin
 - .NET 10 SDK
 - SQL Server accessible from the application
 - `dotnet-ef` 10.0.1 CLI tool to apply EF Core migrations
+- Node.js, at the exact version in `PickleballBooking.Web/ClientApp/.nvmrc` (needed to build the React front end)
 
 Install the EF CLI tool if it is not already available:
 
@@ -86,7 +87,7 @@ The React front end (built in steps) uses these endpoints, which call the same s
 
 ## Run the local bug-fix agent
 
-The local agent takes a text file with a title and body, reads `requirements.md` and `.github/copilot-instructions.md`, and uses only the repository file tools. It has no shell, git, or network tools. Writes remain limited by the existing file-tool protections.
+The local agent takes a text file with a title and body, reads `requirements.md` and `.github/copilot-instructions.md`, and uses only the repository file tools. It has no shell, git, or network tools. Writes remain limited by the existing file-tool protections. Inside `PickleballBooking.Web/ClientApp` it may write only `src/**` files ending in `.ts`, `.tsx`, `.css` or `.js`; `eslint.config.js`, `package.json`, lock files and all other build config there are refused. `node_modules` cannot be listed, read, searched or written.
 
 Save an issue text file outside the repository, for example as `$env:TEMP\pickleball-booking-issue.txt`:
 
@@ -111,7 +112,7 @@ The default model is `gemini-3.1-flash-lite`; set `GEMINI_MODEL` to override it.
 
 1. **Fix** runs the agent on the `main` commit with the Gemini key and read-only access, then uploads a patch (`git add -A`, then `git diff --cached --binary`, so new files are included).
 2. **Test** has no Gemini key and no write access. It checks the patch, applies it, then builds and runs all tests against SQL Server.
-3. **Publish** always runs for the owner's label. It rechecks the patch (same hash as Fix; only `.cs`, `.cshtml`, `.css` and `.js` files in `PickleballBooking.Web` and `PickleballBooking.Tests`; at most 8 files; no deletes or renames). If Fix and Test passed, it opens a pull request from `agent/issue-N`; it never merges or pushes to `main`. It always comments on the issue with the outcome. The pull request is titled and flagged when it changes existing tests.
+3. **Publish** always runs for the owner's label. It rechecks the patch (same hash as Fix; only `.cs`, `.cshtml`, `.css` and `.js` files in `PickleballBooking.Web` and `PickleballBooking.Tests`, except that inside `PickleballBooking.Web/ClientApp` only `src/**` files ending in `.ts`, `.tsx`, `.css` or `.js` are allowed and `node_modules` is never allowed; at most 8 files; no deletes or renames). If Fix and Test passed, it opens a pull request from `agent/issue-N`; it never merges or pushes to `main`. It always comments on the issue with the outcome. The pull request is titled and flagged when it changes existing tests.
 
 A pull request opened with the default `GITHUB_TOKEN` does not start `build-and-test` by itself: GitHub creates the run but holds it until a person with write access selects **Approve workflows to run** in the pull request.
 
@@ -132,6 +133,22 @@ dotnet run --project .\PickleballBooking.Web --launch-profile http
 ```
 
 Open [http://localhost:5125](http://localhost:5125).
+
+## React front end (in progress)
+
+The React and TypeScript app lives in `PickleballBooking.Web/ClientApp` (Vite). It is served by the same ASP.NET Core app through a Razor shell at `/app`; the existing MVC pages are unchanged. Sign-in and register stay Razor.
+
+```powershell
+cd .\PickleballBooking.Web\ClientApp
+npm ci
+npm run build     # writes the git-ignored bundle to PickleballBooking.Web\wwwroot\app
+npm run lint; npm run typecheck; npm test
+```
+
+- Node is pinned in `ClientApp/.nvmrc`. CI, the bug-fix agent Test job and the Azure workflow all read that file (`node-version-file`), so there is one place to change it. All npm packages are pinned to exact versions.
+- If the bundle has not been built, `/app` shows a "has not been built" message instead of failing.
+- For hot reload, run `npm run dev` and start the app in Development with `Vite__DevServerUrl=http://localhost:5173`.
+- The workflows build the front end before the .NET build, because the static asset mapping reads `wwwroot` at build time. The Azure workflow also checks that `wwwroot/app/manifest.json` and the built script are in the publish output.
 
 ## Build and test
 

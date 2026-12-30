@@ -110,7 +110,7 @@ public sealed class RepositoryFileTools
         ArgumentNullException.ThrowIfNull(content);
         var path = ResolveForRead(relativePath);
         if (!_writableDirectories.Any(directory => IsStrictlyWithin(directory, path))
-            || !IsWritableFile(path)
+            || !IsWritableFile(ToRepositoryPath(path).Split('/'))
             || IsWriteProtected(path))
         {
             throw new UnauthorizedAccessException($"Writes are not allowed for path: {relativePath}");
@@ -223,7 +223,8 @@ public sealed class RepositoryFileTools
     {
         if (segment.Equals(".git", StringComparison.OrdinalIgnoreCase)
             || segment.Equals("bin", StringComparison.OrdinalIgnoreCase)
-            || segment.Equals("obj", StringComparison.OrdinalIgnoreCase))
+            || segment.Equals("obj", StringComparison.OrdinalIgnoreCase)
+            || segment.Equals("node_modules", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -276,7 +277,7 @@ public sealed class RepositoryFileTools
             && WritableDirectories.Contains(segments[0], StringComparer.Ordinal)
             && segments.All(segment => segment.Length > 0 && segment is not ("." or "..") && !segment.Contains('~'))
             && !segments.Any(IsWriteProtectedSegment)
-            && IsWritableFile(segments[^1]);
+            && IsWritableFile(segments);
     }
 
     private static bool IsProjectOrRequirementsFile(string name)
@@ -295,9 +296,22 @@ public sealed class RepositoryFileTools
             || name.StartsWith("requirements", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsWritableFile(string fullPath)
+    // Inside ClientApp only src/** is writable, and only with front end source extensions.
+    private static bool IsWritableFile(string[] segments)
     {
-        var extension = Path.GetExtension(fullPath);
+        var extension = Path.GetExtension(segments[^1]);
+        if (segments.Length >= 3
+            && segments[0].Equals("PickleballBooking.Web", StringComparison.OrdinalIgnoreCase)
+            && segments[1].Equals("ClientApp", StringComparison.OrdinalIgnoreCase))
+        {
+            return segments.Length >= 4
+                && segments[2].Equals("src", StringComparison.OrdinalIgnoreCase)
+                && (extension.Equals(".ts", StringComparison.OrdinalIgnoreCase)
+                    || extension.Equals(".tsx", StringComparison.OrdinalIgnoreCase)
+                    || extension.Equals(".css", StringComparison.OrdinalIgnoreCase)
+                    || extension.Equals(".js", StringComparison.OrdinalIgnoreCase));
+        }
+
         return extension.Equals(".cs", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".cshtml", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".css", StringComparison.OrdinalIgnoreCase)

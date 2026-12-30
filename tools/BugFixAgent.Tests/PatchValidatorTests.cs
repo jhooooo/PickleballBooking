@@ -70,6 +70,31 @@ public sealed class PatchValidatorTests : IDisposable
         AssertRejected(NewFile(path), "not allowed");
     }
 
+    [Theory]
+    [InlineData("PickleballBooking.Web/ClientApp/eslint.config.js")]
+    [InlineData("PickleballBooking.Web/ClientApp/vite.config.ts")]
+    [InlineData("PickleballBooking.Web/ClientApp/package.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/package-lock.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/data.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/Page.cs")]
+    [InlineData("PickleballBooking.Web/ClientApp/node_modules/pkg/index.js")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/node_modules/pkg/index.js")]
+    public void Validate_RejectsClientAppFilesOutsideSrcAndNodeModules(string path)
+    {
+        AssertRejected(NewFile(path), "not allowed");
+    }
+
+    [Theory]
+    [InlineData("PickleballBooking.Web/ClientApp/src/App.tsx")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/App.test.tsx")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/api/client.ts")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/styles.css")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/legacy.js")]
+    public void Validate_AcceptsClientAppSourceFilesUnderSrc(string path)
+    {
+        Assert.Single(PatchValidator.Validate(Bytes(NewFile(path))).Files);
+    }
+
     [Fact]
     public void Validate_RejectsMoreThanEightFiles()
     {

@@ -124,6 +124,51 @@ public sealed class RepositoryFileToolsTests : IDisposable
         Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
     }
 
+    [Theory]
+    [InlineData("PickleballBooking.Web/ClientApp/src/App.tsx")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/main.ts")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/components/Grid.css")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/legacy.js")]
+    public void WriteFile_AllowsFrontEndSourceUnderClientAppSrc(string relativePath)
+    {
+        _tools.WriteFile(relativePath, "export {};");
+
+        Assert.Contains(relativePath, _tools.GetChangedFiles());
+    }
+
+    [Theory]
+    [InlineData("PickleballBooking.Web/ClientApp/eslint.config.js")]
+    [InlineData("PickleballBooking.Web/ClientApp/vite.config.ts")]
+    [InlineData("PickleballBooking.Web/ClientApp/package.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/package-lock.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/tsconfig.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/.nvmrc")]
+    [InlineData("PickleballBooking.Web/ClientApp/setup.js")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/data.json")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/Page.cs")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/Page.cshtml")]
+    [InlineData("PickleballBooking.Web/ClientApp/srcx/App.tsx")]
+    public void WriteFile_RefusesEverythingInClientAppOutsideSrcSourceFiles(string relativePath)
+    {
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
+    }
+
+    [Theory]
+    [InlineData("PickleballBooking.Web/ClientApp/node_modules/pkg/index.js")]
+    [InlineData("PickleballBooking.Web/ClientApp/src/node_modules/pkg/index.js")]
+    [InlineData("PickleballBooking.Web/ClientApp/node_modules/pkg/package.json")]
+    public void NodeModules_IsBlockedForListReadSearchAndWrite(string relativePath)
+    {
+        CreateFile(relativePath, "restricted marker");
+
+        Assert.DoesNotContain(relativePath, _tools.ListFiles(), StringComparer.OrdinalIgnoreCase);
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.ReadFile(relativePath));
+        Assert.DoesNotContain(relativePath, _tools.SearchFiles("restricted marker"), StringComparer.OrdinalIgnoreCase);
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.ListFiles("PickleballBooking.Web/ClientApp/node_modules"));
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.SearchFiles("restricted marker", "PickleballBooking.Web/ClientApp/node_modules"));
+        Assert.Throws<UnauthorizedAccessException>(() => _tools.WriteFile(relativePath, "blocked"));
+    }
+
     [Fact]
     public void WriteFile_RefusesExistingFilesLargerThanTheReadLimit()
     {
