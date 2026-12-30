@@ -110,7 +110,7 @@ A pull request opened with the default `GITHUB_TOKEN` does not start `build-and-
 Settings to change by hand in GitHub:
 
 - Add the Actions secret `GEMINI_API_KEY`.
-- Add the Actions secret `BUGFIX_CI_SQL_PASSWORD`: a throwaway SQL Server `sa` password used only by this workflow's Test job. Do not reuse another password.
+- Add the Actions secret `BUGFIX_CI_SQL_PASSWORD`: a throwaway SQL Server `sa` password used only by this workflow's Test job. Do not reuse another password. It must meet SQL Server's password policy, including at least 8 characters and characters from three of these categories: uppercase letters, lowercase letters, digits and symbols. Avoid semicolons because the workflow inserts the password into a connection string. A missing or invalid password prevents SQL Server from starting, causing Test and then Publish to fail.
 - Settings > Actions > General > Workflow permissions: allow GitHub Actions to create and approve pull requests.
 - Create the issue label `agent-fix`.
 - Protect `main`: require a pull request and the `build-and-test` check, and block direct and force pushes.
