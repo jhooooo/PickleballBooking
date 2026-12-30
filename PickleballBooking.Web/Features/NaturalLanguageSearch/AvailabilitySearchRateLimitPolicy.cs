@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using PickleballBooking.Web.Api;
 
 namespace PickleballBooking.Web.Features.NaturalLanguageSearch;
 
@@ -13,6 +14,23 @@ public static class AvailabilitySearchRateLimitPolicy
     {
         options.AddPolicy(Name, context => CreatePartition(context, sharedAcrossVisitors));
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.OnRejected = WriteApiRejection;
+    }
+
+    // Page requests keep the empty 429 so the status-code page can show the notice; API calls get JSON.
+    public static async ValueTask WriteApiRejection(OnRejectedContext context, CancellationToken cancellationToken)
+    {
+        if (!ApiSecurity.IsApiRequest(context.HttpContext.Request))
+        {
+            return;
+        }
+
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new ApiError(
+                "rate_limited",
+                "You've reached the AI search limit. Please wait one minute, or search by date below."),
+            cancellationToken);
     }
 
     public static RateLimitPartition<string> CreatePartition(HttpContext context, bool sharedAcrossVisitors = true)

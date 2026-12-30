@@ -8,6 +8,13 @@ public sealed class BookingService(
     IBookingStore bookingStore,
     TimeProvider timeProvider)
 {
+    public const int CancellationNoticeHours = 25;
+
+    public bool CanCancel(DateTimeOffset startUtc)
+    {
+        return startUtc >= timeProvider.GetUtcNow().AddHours(CancellationNoticeHours);
+    }
+
     public async Task<BookingResult> BookAsync(
         string userId,
         int courtNumber,

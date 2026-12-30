@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
+using PickleballBooking.Web.Api;
 using PickleballBooking.Web.Data;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
@@ -9,6 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+builder.Services.AddAntiforgery(ApiSecurity.ConfigureAntiforgery);
 builder.Services.AddSingleton(TimeProvider.System);
 var searchLimitShared = builder.Configuration.GetValue("AiSearch:SharedAcrossVisitors", true);
 builder.Services.AddRateLimiter(options => AvailabilitySearchRateLimitPolicy.Configure(options, searchLimitShared));
@@ -30,6 +32,7 @@ if (!string.IsNullOrWhiteSpace(bookingConnectionString))
         })
         .AddEntityFrameworkStores<BookingDbContext>()
         .AddDefaultTokenProviders();
+    builder.Services.ConfigureApplicationCookie(ApiSecurity.ConfigureCookie);
 }
 
 var app = builder.Build();
@@ -42,7 +45,9 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseStatusCodePagesWithReExecute("/Home/RateLimitNotice", "?statusCode={0}");
+app.UseWhen(
+    context => !ApiSecurity.IsApiRequest(context.Request),
+    pages => pages.UseStatusCodePagesWithReExecute("/Home/RateLimitNotice", "?statusCode={0}"));
 app.UseHttpsRedirection();
 app.UseRouting();
 app.UseRateLimiter();
