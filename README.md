@@ -76,6 +76,10 @@ AI availability searches are limited to 10 requests per minute. By default the l
 
 Without a Gemini key, regular date-based availability remains available and natural-language search is disabled.
 
+## Azure deployment
+
+The Azure workflow runs only after the `CI` workflow succeeds for a push to `main`, and it deploys the exact commit CI tested. There is no manual trigger; to redeploy, re-run the `CI` run for that commit.
+
 ## Run the local bug-fix agent
 
 The local agent takes a text file with a title and body, reads `requirements.md` and `.github/copilot-instructions.md`, and uses only the repository file tools. It has no shell, git, or network tools. Writes remain limited by the existing file-tool protections.
