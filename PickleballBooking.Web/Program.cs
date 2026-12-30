@@ -38,9 +38,15 @@ if (!string.IsNullOrWhiteSpace(bookingConnectionString))
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+app.UseWhen(
+    context => ApiSecurity.IsApiRequest(context.Request),
+    api => api.UseExceptionHandler(handler => handler.Run(ApiSecurity.WriteServerError)));
+
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
+    app.UseWhen(
+        context => !ApiSecurity.IsApiRequest(context.Request),
+        pages => pages.UseExceptionHandler("/Home/Error"));
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
@@ -64,3 +70,5 @@ app.MapControllerRoute(
 
 
 app.Run();
+
+public partial class Program;

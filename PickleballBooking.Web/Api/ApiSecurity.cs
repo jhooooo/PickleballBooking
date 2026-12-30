@@ -19,6 +19,14 @@ public static class ApiSecurity
         return request.Path.StartsWithSegments(PathPrefix);
     }
 
+    // Unhandled errors on /api return JSON, never the HTML error page or a stack trace.
+    public static Task WriteServerError(HttpContext context)
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        return context.Response.WriteAsJsonAsync(
+            new ApiError("server_error", "Something went wrong. Please try again."));
+    }
+
     // API calls get a status code instead of a redirect to the Razor sign-in page.
     public static void ConfigureCookie(CookieAuthenticationOptions options)
     {
