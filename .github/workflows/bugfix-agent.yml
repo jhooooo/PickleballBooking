@@ -1,0 +1,238 @@
+name: Bug-fix agent
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: bugfix-agent-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    name: Fix
+    if: ${{ github.event.label.name == 'agent-fix' && github.event.sender.login == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      patch-sha256: ${{ steps.patch.outputs.sha256 }}
+    steps:
+      - name: Check out the main copy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the agent
+        run: dotnet build tools/BugFixAgent/BugFixAgent.csproj --configuration Release
+
+      - name: Save the issue text
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          printf 'Title: %s\n\nBody:\n%s\n' "$ISSUE_TITLE" "$ISSUE_BODY" > "$RUNNER_TEMP/issue.txt"
+
+      - name: Run the agent
+        timeout-minutes: 16
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: >
+          dotnet run --project tools/BugFixAgent/BugFixAgent.csproj --configuration Release --no-build --
+          "$RUNNER_TEMP/issue.txt" --summary-file "$RUNNER_TEMP/out/summary.json"
+
+      - name: Create and check the patch
+        id: patch
+        run: |
+          set -euo pipefail
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/out/changes.patch"
+          dotnet run --project tools/BugFixAgent/BugFixAgent.csproj --configuration Release --no-build -- \
+            validate-patch "$RUNNER_TEMP/out/changes.patch" --report "$RUNNER_TEMP/out/report.json"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/out/changes.patch" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-patch
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+          if-no-files-found: error
+
+  test:
+    name: Test
+    needs: fix
+    if: ${{ needs.fix.result == 'success' && github.event.label.name == 'agent-fix' && github.event.sender.login == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PICKLEBALLBOOKING_TEST_SQLSERVER: "Server=127.0.0.1,1433;Database=master;User Id=sa;Password=${{ secrets.BUGFIX_CI_SQL_PASSWORD }};Encrypt=False;TrustServerCertificate=True;Connect Timeout=5"
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ secrets.BUGFIX_CI_SQL_PASSWORD }}
+        ports:
+          - 1433:1433
+    steps:
+      - name: Check out the main copy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the agent tools
+        run: dotnet build tools/BugFixAgent/BugFixAgent.csproj --configuration Release
+
+      - name: Download the patch
+        uses: actions/download-artifact@v4
+        with:
+          name: agent-patch
+          path: ${{ runner.temp }}/agent
+
+      - name: Check the patch hash and files
+        env:
+          EXPECTED_SHA256: ${{ needs.fix.outputs.patch-sha256 }}
+        run: >
+          dotnet run --project tools/BugFixAgent/BugFixAgent.csproj --configuration Release --no-build --
+          validate-patch "$RUNNER_TEMP/agent/changes.patch" --expected-sha256 "$EXPECTED_SHA256"
+
+      - name: Apply the patch
+        run: git apply "$RUNNER_TEMP/agent/changes.patch"
+
+      - name: Restore
+        run: dotnet restore PickleballBooking.slnx
+
+      - name: Build
+        run: dotnet build PickleballBooking.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test PickleballBooking.slnx --configuration Release --no-build
+
+  publish:
+    name: Publish
+    needs: [fix, test]
+    if: ${{ always() && github.event.label.name == 'agent-fix' && github.event.sender.login == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+    steps:
+      - name: Check out the main copy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the agent tools
+        run: dotnet build tools/BugFixAgent/BugFixAgent.csproj --configuration Release
+
+      - name: Download the patch
+        id: download
+        if: ${{ needs.fix.result == 'success' && needs.test.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: agent-patch
+          path: ${{ runner.temp }}/agent
+
+      - name: Recheck the patch
+        id: validate
+        if: ${{ steps.download.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          EXPECTED_SHA256: ${{ needs.fix.outputs.patch-sha256 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/publish"
+          dotnet run --project tools/BugFixAgent/BugFixAgent.csproj --configuration Release --no-build -- \
+            validate-patch "$RUNNER_TEMP/agent/changes.patch" --expected-sha256 "$EXPECTED_SHA256" \
+            --report "$RUNNER_TEMP/publish/report.json"
+
+      - name: Open the pull request
+        id: pr
+        if: ${{ steps.validate.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          agent() { dotnet run --project tools/BugFixAgent/BugFixAgent.csproj --configuration Release --no-build -- "$@"; }
+          branch="agent/issue-${ISSUE_NUMBER}"
+          agent render pr-title --outcome success --issue "$ISSUE_NUMBER" --issue-title "$ISSUE_TITLE" \
+            --report "$RUNNER_TEMP/publish/report.json" --out "$RUNNER_TEMP/pr-title.txt"
+          agent render pr-body --outcome success --issue "$ISSUE_NUMBER" --test-result passed \
+            --summary "$RUNNER_TEMP/agent/summary.json" --report "$RUNNER_TEMP/publish/report.json" \
+            --out "$RUNNER_TEMP/pr-body.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git apply --index "$RUNNER_TEMP/agent/changes.patch"
+          git commit -m "Fix #${ISSUE_NUMBER} (bug-fix agent)"
+          git push origin "$branch"
+          url=$(gh pr create --base main --head "$branch" --title "$(cat "$RUNNER_TEMP/pr-title.txt")" --body-file "$RUNNER_TEMP/pr-body.md")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Comment on the issue
+        if: ${{ always() }}
+        env:
+          FIX_RESULT: ${{ needs.fix.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+          VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
+          PR_OUTCOME: ${{ steps.pr.outcome }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          agent() { dotnet run --project tools/BugFixAgent/BugFixAgent.csproj --configuration Release --no-build -- "$@"; }
+          comment="$RUNNER_TEMP/comment.md"
+          if [ "$PR_OUTCOME" = "success" ]; then
+            if ! agent render comment --outcome success --issue "$ISSUE_NUMBER" --test-result passed \
+                --summary "$RUNNER_TEMP/agent/summary.json" --report "$RUNNER_TEMP/publish/report.json" \
+                --pr-url "$PR_URL" --out "$comment"; then
+              printf 'A pull request was opened: %s\n\nThe result summary could not be prepared. See the workflow run: %s\n' "$PR_URL" "$RUN_URL" > "$comment"
+            fi
+          else
+            if [ "$FIX_RESULT" != "success" ]; then
+              step="Fix"; reason="The agent did not produce an acceptable patch, or the patch failed the Fix job's checks."
+            elif [ "$TEST_RESULT" != "success" ]; then
+              step="Test"; reason="The proposed patch did not build, or its tests failed."
+            elif [ "$VALIDATE_OUTCOME" != "success" ]; then
+              step="Publish"; reason="The patch failed the recheck before publishing (hash, allowed files, file count, deletes or renames)."
+            else
+              step="Publish"; reason="The branch or pull request could not be created."
+            fi
+            if ! agent render comment --outcome failure --issue "$ISSUE_NUMBER" --failed-step "$step" \
+                --reason "$reason" --run-url "$RUN_URL" --out "$comment"; then
+              printf 'The bug-fix agent run failed at the %s step. No pull request was opened. See the workflow run: %s\n' "$step" "$RUN_URL" > "$comment"
+            fi
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body-file "$comment"
+
+      - name: Fail the run when no pull request was opened
+        if: ${{ always() && steps.pr.outcome != 'success' }}
+        run: exit 1

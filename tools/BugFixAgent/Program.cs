@@ -11,9 +11,21 @@ internal static class BugFixAgentProgram
 
     public static async Task<int> RunAsync(string[] args)
     {
+        if (WorkflowCommands.IsWorkflowCommand(args))
+        {
+            return WorkflowCommands.Run(args, Console.Out, Console.Error);
+        }
+
+        string? summaryFile = null;
+        if (args.Length == 3 && args[1] == "--summary-file")
+        {
+            summaryFile = args[2];
+            args = [args[0]];
+        }
+
         if (args.Length != 1)
         {
-            Console.Error.WriteLine("Usage: dotnet run --project .\\tools\\BugFixAgent -- <issue-text-file>");
+            Console.Error.WriteLine("Usage: dotnet run --project .\\tools\\BugFixAgent -- <issue-text-file> [--summary-file <json-file>]");
             return 2;
         }
 
@@ -106,7 +118,7 @@ internal static class BugFixAgentProgram
 
         try
         {
-            await BugFixAgentOutput.RunAndPrintAsync(
+            var summary = await BugFixAgentOutput.RunAndPrintAsync(
                 () => agent.RunAsync(
                     issue.Title,
                     issue.Body,
@@ -115,6 +127,11 @@ internal static class BugFixAgentProgram
                     cancellationSource.Token),
                 fileTools,
                 Console.Out);
+            if (summaryFile is not null)
+            {
+                BugFixSummaryFile.Write(summaryFile, summary);
+            }
+
             return 0;
         }
         catch (ModelRequestLimitExceededException)
@@ -160,6 +177,11 @@ internal static class BugFixAgentProgram
                 exception.StatusCode is { } statusCode ? (int)statusCode : null,
                 exception.Message,
                 apiKey));
+            return 1;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("The summary file could not be written.");
             return 1;
         }
         catch (InvalidOperationException exception)
