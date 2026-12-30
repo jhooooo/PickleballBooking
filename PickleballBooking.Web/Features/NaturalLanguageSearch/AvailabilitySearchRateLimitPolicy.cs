@@ -7,15 +7,19 @@ public static class AvailabilitySearchRateLimitPolicy
 {
     public const string Name = "AvailabilitySearch";
 
-    public static void Configure(RateLimiterOptions options)
+    public const string SharedKey = "all-visitors";
+
+    public static void Configure(RateLimiterOptions options, bool sharedAcrossVisitors = true)
     {
-        options.AddPolicy(Name, CreatePartition);
+        options.AddPolicy(Name, context => CreatePartition(context, sharedAcrossVisitors));
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     }
 
-    public static RateLimitPartition<string> CreatePartition(HttpContext context)
+    public static RateLimitPartition<string> CreatePartition(HttpContext context, bool sharedAcrossVisitors = true)
     {
-        var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var partitionKey = sharedAcrossVisitors
+            ? SharedKey
+            : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         return RateLimitPartition.GetFixedWindowLimiter(
             partitionKey,
             _ => new FixedWindowRateLimiterOptions

@@ -10,7 +10,8 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddControllersWithViews();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddRateLimiter(AvailabilitySearchRateLimitPolicy.Configure);
+var searchLimitShared = builder.Configuration.GetValue("AiSearch:SharedAcrossVisitors", true);
+builder.Services.AddRateLimiter(options => AvailabilitySearchRateLimitPolicy.Configure(options, searchLimitShared));
 
 var bookingConnectionString = builder.Configuration.GetConnectionString("Booking");
 if (!string.IsNullOrWhiteSpace(bookingConnectionString))
