@@ -572,6 +572,14 @@ main.container {
   outline: 3px solid rgb(135 169 90 / 20%);
 }
 
+.account-help {
+  display: block;
+  margin-top: 7px;
+  color: #65756d;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 .account-submit {
   display: inline-flex;
   min-height: 48px;

@@ -17,7 +17,11 @@
         </div>
         <div class="account-field">
             <label asp-for="Password"></label>
-            <input asp-for="Password" autocomplete="new-password" />
+            <input asp-for="Password" autocomplete="new-password" minlength="6" aria-describedby="password-format" />
+            <small id="password-format" class="account-help">
+                Use at least 6 characters, including an uppercase letter, a lowercase letter,
+                a number, and a non-alphanumeric character.
+            </small>
             <span asp-validation-for="Password" class="validation-message"></span>
         </div>
         <div class="account-field">

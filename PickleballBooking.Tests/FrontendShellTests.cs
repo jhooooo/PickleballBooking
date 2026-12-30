@@ -73,6 +73,29 @@ public sealed class FrontendShellTests : IDisposable
     }
 
     [Fact]
+    public async Task Register_ShowsPasswordFormatWhileFillingOutTheForm()
+    {
+        using var factory = CreateFactory(Path.Combine(_directory, "missing.json"))
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.UseSetting("ConnectionStrings:Booking", "test-only");
+            });
+        using var client = factory.CreateClient();
+
+        var html = await client.GetStringAsync("/Account/Register");
+
+        Assert.Contains("id=\"password-format\"", html);
+        Assert.Contains("at least 6 characters", html);
+        Assert.Contains("uppercase letter", html);
+        Assert.Contains("lowercase letter", html);
+        Assert.Contains("a number", html);
+        Assert.Contains("non-alphanumeric character", html);
+        Assert.Contains("aria-describedby=\"password-format\"", html);
+        Assert.Contains("minlength=\"6\"", html);
+    }
+
+    [Fact]
     public async Task App_ExplainsHowToBuildWhenTheFrontEndIsMissing()
     {
         using var factory = CreateFactory(Path.Combine(_directory, "missing.json"));
