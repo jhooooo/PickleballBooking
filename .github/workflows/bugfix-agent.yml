@@ -123,6 +123,33 @@ jobs:
       - name: Apply the patch
         run: git apply "$RUNNER_TEMP/agent/changes.patch"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: PickleballBooking.Web/ClientApp/.nvmrc
+          cache: npm
+          cache-dependency-path: PickleballBooking.Web/ClientApp/package-lock.json
+
+      - name: Install front end packages
+        run: npm ci
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Lint front end
+        run: npm run lint
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Check front end types
+        run: npm run typecheck
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Test front end
+        run: npm test
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Build front end
+        run: npm run build
+        working-directory: PickleballBooking.Web/ClientApp
+
       - name: Restore
         run: dotnet restore PickleballBooking.slnx
 

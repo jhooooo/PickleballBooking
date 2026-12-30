@@ -1,0 +1,39 @@
+@model PickleballBooking.Web.Features.Frontend.FrontendAssets
+@{
+    ViewData["Title"] = "Book a court";
+}
+
+<div id="root">
+    @if (!Model.IsAvailable)
+    {
+        <p class="validation-message" role="alert">The new booking page has not been built. Run <code>npm ci</code> and <code>npm run build</code> in PickleballBooking.Web/ClientApp.</p>
+    }
+    else
+    {
+        <noscript>This page needs JavaScript.</noscript>
+    }
+</div>
+
+@section Scripts {
+    @if (Model.DevServerUrl is { } devServerUrl)
+    {
+        <script type="module">
+            import RefreshRuntime from '@devServerUrl/@@react-refresh'
+            RefreshRuntime.injectIntoGlobalHook(window)
+            window.$RefreshReg$ = () => {}
+            window.$RefreshSig$ = () => (type) => type
+            window.__vite_plugin_react_preamble_installed__ = true
+        </script>
+        <script type="module" src="@devServerUrl/@@vite/client"></script>
+        <script type="module" src="@devServerUrl/src/main.tsx"></script>
+    }
+    else if (Model.ScriptUrl is { } scriptUrl)
+    {
+        foreach (var styleUrl in Model.StyleUrls)
+        {
+            <link rel="stylesheet" href="@styleUrl" />
+        }
+
+        <script type="module" src="@scriptUrl"></script>
+    }
+}

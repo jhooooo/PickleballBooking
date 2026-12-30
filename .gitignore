@@ -11,3 +11,8 @@ TestResults/
 *.suo
 *.userosscache
 *.sln.docstates
+
+# Front end
+node_modules/
+PickleballBooking.Web/wwwroot/app/
+*.tsbuildinfo

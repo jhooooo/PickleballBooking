@@ -29,6 +29,7 @@ I started with the concept, writing and refining the requirements before buildin
 - .NET 10 SDK
 - SQL Server accessible from the application
 - `dotnet-ef` 10.0.1 CLI tool to apply EF Core migrations
+- Node.js, at the exact version in `PickleballBooking.Web/ClientApp/.nvmrc` (needed to build the React front end)
 
 Install the EF CLI tool if it is not already available:
 
@@ -132,6 +133,22 @@ dotnet run --project .\PickleballBooking.Web --launch-profile http
 ```
 
 Open [http://localhost:5125](http://localhost:5125).
+
+## React front end (in progress)
+
+The React and TypeScript app lives in `PickleballBooking.Web/ClientApp` (Vite). It is served by the same ASP.NET Core app through a Razor shell at `/app`; the existing MVC pages are unchanged. Sign-in and register stay Razor.
+
+```powershell
+cd .\PickleballBooking.Web\ClientApp
+npm ci
+npm run build     # writes the git-ignored bundle to PickleballBooking.Web\wwwroot\app
+npm run lint; npm run typecheck; npm test
+```
+
+- Node is pinned in `ClientApp/.nvmrc`. CI, the bug-fix agent Test job and the Azure workflow all read that file (`node-version-file`), so there is one place to change it. All npm packages are pinned to exact versions.
+- If the bundle has not been built, `/app` shows a "has not been built" message instead of failing.
+- For hot reload, run `npm run dev` and start the app in Development with `Vite__DevServerUrl=http://localhost:5173`.
+- The workflows build the front end before the .NET build, because the static asset mapping reads `wwwroot` at build time. The Azure workflow also checks that `wwwroot/app/manifest.json` and the built script are in the publish output.
 
 ## Build and test
 
