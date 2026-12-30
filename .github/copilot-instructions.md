@@ -10,8 +10,8 @@
 ## Approved stack
 
 - Use C#/.NET, ASP.NET Core, SQL Server, ASP.NET Core Identity, EF Core, and xUnit as specified in `requirements.md`.
-- Build one simple web page, as specified. Do not add API endpoints or API documentation unless requirements change.
-- Ask before adding any other package, service, or platform.
+- Build the home and booking pages as one React and TypeScript (Vite) front end served by the same ASP.NET Core app; keep Identity sign-in and register as Razor pages. The only API endpoints are the JSON `/api` endpoints listed in `requirements.md`; do not add others or API documentation unless requirements change.
+- Ask before adding any other package, service, or platform. The npm packages listed in `requirements.md` for the React front end are approved.
 
 ## Version 1 booking rules
 

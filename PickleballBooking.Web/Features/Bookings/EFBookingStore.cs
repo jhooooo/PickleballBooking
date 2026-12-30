@@ -111,7 +111,7 @@ public sealed class EFBookingStore(BookingDbContext dbContext) : IBookingStore
             return BookingCancellationWriteResult.NotFound;
         }
 
-        var cancellationCutoffUtc = nowUtc.AddHours(25);
+        var cancellationCutoffUtc = nowUtc.AddHours(BookingService.CancellationNoticeHours);
         if (bookingStartUtc.Value < cancellationCutoffUtc)
         {
             return BookingCancellationWriteResult.TooLate;
