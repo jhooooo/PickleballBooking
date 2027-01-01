@@ -1,0 +1,21 @@
+@model McpAccessViewModel
+@{
+    ViewData["Title"] = "MCP access";
+}
+
+<section class="account-panel">
+    <p class="eyebrow">CONNECTED APPS</p>
+    <h1>VS Code access</h1>
+    @if (Model.HasActiveAuthorization)
+    {
+        <p class="account-copy">VS Code is authorized to read your active bookings.</p>
+        <form method="post" action="/account/mcp-access/revoke" class="account-form">
+            @Html.AntiForgeryToken()
+            <button class="secondary-button account-submit" type="submit">Revoke access</button>
+        </form>
+    }
+    else
+    {
+        <p class="account-copy">VS Code does not currently have access to your bookings.</p>
+    }
+</section>

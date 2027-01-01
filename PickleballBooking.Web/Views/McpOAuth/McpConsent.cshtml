@@ -1,0 +1,29 @@
+@model McpConsentViewModel
+@{
+    ViewData["Title"] = "Authorize VS Code";
+}
+
+<section class="account-panel">
+    <p class="eyebrow">ACCOUNT ACCESS</p>
+    <h1>Connect @Model.ClientName?</h1>
+    <p class="account-copy">
+        Allow VS Code to read your active pickleball bookings using the <strong>bookings.read</strong> permission.
+    </p>
+    @if (Model.IncludesOfflineAccess)
+    {
+        <p class="account-copy">
+            VS Code can keep reading your bookings for up to 30 days, until you revoke it.
+        </p>
+    }
+    else
+    {
+        <p class="account-copy">
+            You will need to sign in again after the short-lived access token expires.
+        </p>
+    }
+    <form method="post" action="@Model.PostUrl" class="account-form">
+        @Html.AntiForgeryToken()
+        <button class="primary-button account-submit" type="submit" name="decision" value="allow">Allow</button>
+        <button class="secondary-button account-submit" type="submit" name="decision" value="deny">Deny</button>
+    </form>
+</section>

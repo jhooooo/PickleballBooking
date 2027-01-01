@@ -12,8 +12,6 @@ namespace PickleballBooking.Web.Controllers.Api;
 [Route("api/bookings")]
 public sealed class BookingsApiController(BookingService bookingService) : ControllerBase
 {
-    private static readonly TimeSpan SingaporeOffset = TimeSpan.FromHours(8);
-
     [HttpGet]
     public async Task<ActionResult<IReadOnlyCollection<BookingResponse>>> Mine(CancellationToken cancellationToken)
     {
@@ -23,18 +21,7 @@ public sealed class BookingsApiController(BookingService bookingService) : Contr
         }
 
         var bookings = await bookingService.GetMyBookingsAsync(userId, cancellationToken);
-        return bookings
-            .Select(booking =>
-            {
-                var startLocal = booking.StartUtc.ToOffset(SingaporeOffset);
-                return new BookingResponse(
-                    booking.Id,
-                    booking.Court.Number,
-                    startLocal,
-                    AvailabilityService.GetPrice(startLocal),
-                    bookingService.CanCancel(booking.StartUtc));
-            })
-            .ToList();
+        return bookings.Select(booking => BookingResponseFactory.Create(booking, bookingService)).ToList();
     }
 
     [HttpPost]
