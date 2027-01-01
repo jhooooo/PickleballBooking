@@ -17,7 +17,7 @@ public static class AvailabilitySearchRateLimitPolicy
         options.OnRejected = WriteApiRejection;
     }
 
-    // Page requests keep the empty 429 so the status-code page can show the notice; API calls get JSON.
+    // Page requests keep the empty 429 so the status-code page can show the notice; machine endpoints get JSON.
     public static async ValueTask WriteApiRejection(OnRejectedContext context, CancellationToken cancellationToken)
     {
         if (!ApiSecurity.IsApiRequest(context.HttpContext.Request))
@@ -26,10 +26,13 @@ public static class AvailabilitySearchRateLimitPolicy
         }
 
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        var message = ApiSecurity.IsMcpRequest(context.HttpContext.Request)
+            ? "The shared MCP request limit has been reached. Please wait one minute."
+            : "You've reached the AI search limit. Please wait one minute, or search by date below.";
         await context.HttpContext.Response.WriteAsJsonAsync(
             new ApiError(
                 "rate_limited",
-                "You've reached the AI search limit. Please wait one minute, or search by date below."),
+                message),
             cancellationToken);
     }
 

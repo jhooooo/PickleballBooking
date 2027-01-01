@@ -26,17 +26,12 @@ public sealed class AvailabilityApiController(
                 new ApiError("unavailable", "Live availability is unavailable until a SQL Server connection is configured."));
         }
 
-        var today = SingaporeTime.Today(_timeProvider);
-        var selectedDate = date ?? today;
+        var selectedDate = date ?? SingaporeTime.Today(_timeProvider);
 
         try
         {
             var slots = await availabilityService.GetFreeSlotsAsync(selectedDate, cancellationToken);
-            return new AvailabilityResponse(
-                selectedDate,
-                today,
-                today.AddDays(14),
-                slots.Select(ToResponse).ToList());
+            return AvailabilityResponseFactory.Create(selectedDate, slots, _timeProvider);
         }
         catch (ArgumentOutOfRangeException)
         {
@@ -77,7 +72,7 @@ public sealed class AvailabilityApiController(
                 result.EndHour,
                 result.DisplayRange,
                 message,
-                result.Slots.Select(ToResponse).ToList());
+                result.Slots.Select(AvailabilityResponseFactory.ToResponse).ToList());
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -91,10 +86,5 @@ public sealed class AvailabilityApiController(
                 "not_understood",
                 "The request could not be interpreted. Try a date and time such as “tomorrow 7pm”."));
         }
-    }
-
-    private static SlotResponse ToResponse(AvailableSlot slot)
-    {
-        return new SlotResponse(slot.CourtNumber, slot.StartLocal, slot.StartLocal.Hour, slot.PriceSgd);
     }
 }

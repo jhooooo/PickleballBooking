@@ -86,6 +86,12 @@ The Azure workflow runs only after the `CI` workflow succeeds for a push to `mai
 
 The React front end uses these endpoints, which call the existing services: `GET /api/session` (sign-in state and anti-forgery token), `GET /api/availability?date=`, `POST /api/availability/search`, `GET /api/bookings`, `POST /api/bookings` and `POST /api/bookings/{id}/cancel`. Every POST must send the token from `/api/session` in the `X-CSRF-TOKEN` header. Unauthenticated calls get 401 JSON instead of a redirect, the AI search keeps its 429 limit with a JSON message, and unhandled errors return a JSON 500.
 
+## MCP availability
+
+When `ConnectionStrings:Booking` is configured, the app exposes a stateless Streamable HTTP MCP endpoint at `/mcp` with one read-only tool: `get_free_slots`. Pass a date in `yyyy-MM-dd` format to receive the same free-slot information as `GET /api/availability`; the result never identifies who booked a slot. Invalid dates and dates outside today through 14 days ahead are returned as readable tool errors. No sign-in, booking, cancellation or "my bookings" MCP tools are available.
+
+The endpoint allows 60 requests per minute across all callers, with one shared partition. A busy caller can consume the limit for everyone; per-caller limiting is planned with MCP sign-in. The 61st request receives a non-HTML 429 response.
+
 ## Run the local bug-fix agent
 
 The local agent takes a text file with a title and body, reads `requirements.md` and `.github/copilot-instructions.md`, and uses only the repository file tools. It has no shell, git, or network tools. Writes remain limited by the existing file-tool protections. Inside `PickleballBooking.Web/ClientApp` it may write only `src/**` files ending in `.ts`, `.tsx`, `.css` or `.js`; `eslint.config.js`, `package.json`, lock files and all other build config there are refused. `node_modules` cannot be listed, read, searched or written.
@@ -140,6 +146,14 @@ dotnet run --project .\PickleballBooking.Web --launch-profile http
 ```
 
 Open [http://localhost:5125](http://localhost:5125).
+
+To try the MCP endpoint in MCP Inspector, keep the app running and start the inspector in another terminal:
+
+```powershell
+npx @modelcontextprotocol/inspector
+```
+
+Choose **Streamable HTTP** and enter `http://localhost:5125/mcp`. Connect, select `get_free_slots`, and enter a date such as `2027-01-08`.
 
 ## React front end
 

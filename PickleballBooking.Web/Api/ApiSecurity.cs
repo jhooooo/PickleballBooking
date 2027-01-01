@@ -7,6 +7,8 @@ public static class ApiSecurity
 {
     public const string PathPrefix = "/api";
 
+    public const string McpPathPrefix = "/mcp";
+
     public const string AntiforgeryHeaderName = "X-CSRF-TOKEN";
 
     public static void ConfigureAntiforgery(AntiforgeryOptions options)
@@ -16,10 +18,16 @@ public static class ApiSecurity
 
     public static bool IsApiRequest(HttpRequest request)
     {
-        return request.Path.StartsWithSegments(PathPrefix);
+        return request.Path.StartsWithSegments(PathPrefix)
+            || IsMcpRequest(request);
     }
 
-    // Unhandled errors on /api return JSON, never the HTML error page or a stack trace.
+    public static bool IsMcpRequest(HttpRequest request)
+    {
+        return request.Path.StartsWithSegments(McpPathPrefix);
+    }
+
+    // Unhandled machine endpoint errors return JSON, never the HTML error page or a stack trace.
     public static Task WriteServerError(HttpContext context)
     {
         context.Response.StatusCode = StatusCodes.Status500InternalServerError;
