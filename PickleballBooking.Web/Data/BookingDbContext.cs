@@ -30,6 +30,11 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
             booking.Property(x => x.StartUtc).IsRequired();
             booking.Property(x => x.UserId).HasMaxLength(450).IsRequired();
 
+            booking.HasOne<Booking>()
+                .WithMany()
+                .HasForeignKey(x => x.ParentBookingId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             booking.HasOne(x => x.Court)
                 .WithMany()
                 .HasForeignKey(x => x.CourtId)

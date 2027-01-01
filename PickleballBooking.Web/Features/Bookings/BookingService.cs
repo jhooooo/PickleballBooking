@@ -6,9 +6,12 @@ namespace PickleballBooking.Web.Features.Bookings;
 public sealed class BookingService(
     AvailabilityService availabilityService,
     IBookingStore bookingStore,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    BookingRules? rules = null)
 {
     public const int CancellationNoticeHours = 25;
+
+    public BookingRules Rules { get; } = rules ?? new BookingRules();
 
     public bool CanCancel(DateTimeOffset startUtc)
     {
@@ -22,6 +25,29 @@ public sealed class BookingService(
         int startHour,
         CancellationToken cancellationToken = default)
     {
+        return await BookAsync(userId, [courtNumber], date, startHour, cancellationToken);
+    }
+
+    public async Task<BookingResult> BookAsync(
+        string userId,
+        IReadOnlyCollection<int> courtNumbers,
+        DateOnly date,
+        int startHour,
+        CancellationToken cancellationToken = default,
+        int durationHours = 1)
+    {
+        if (durationHours < 1 || durationHours > Rules.MaxHours)
+        {
+            return BookingResult.InvalidDuration;
+        }
+
+        if (courtNumbers.Count < 1 || courtNumbers.Count > Rules.MaxCourts
+            || courtNumbers.Distinct().Count() != courtNumbers.Count
+            || courtNumbers.Any(court => court is < 1 or > AvailabilityService.CourtCount))
+        {
+            return BookingResult.InvalidCourts;
+        }
+
         IReadOnlyCollection<AvailableSlot> availableSlots;
         try
         {
@@ -32,18 +58,21 @@ public sealed class BookingService(
             return BookingResult.DateOutsideBookingWindow;
         }
 
-        var selectedSlot = availableSlots.FirstOrDefault(slot =>
-            slot.CourtNumber == courtNumber && slot.StartLocal.Hour == startHour);
+        var selectedSlots = availableSlots.Where(slot =>
+            courtNumbers.Contains(slot.CourtNumber)
+            && slot.StartLocal.Hour >= startHour
+            && slot.StartLocal.Hour < startHour + durationHours).ToArray();
 
-        if (selectedSlot is null)
+        if (selectedSlots.Length != courtNumbers.Count * durationHours)
         {
             return BookingResult.SlotUnavailable;
         }
 
         var writeResult = await bookingStore.CreateAsync(
             userId,
-            selectedSlot.CourtNumber,
-            selectedSlot.StartLocal.ToUniversalTime(),
+            courtNumbers,
+            selectedSlots.Min(slot => slot.StartLocal).ToUniversalTime(),
+            durationHours,
             timeProvider.GetUtcNow(),
             cancellationToken);
 
@@ -54,6 +83,7 @@ public sealed class BookingService(
             BookingWriteResult.SlotTaken => BookingResult.SlotTaken,
             BookingWriteResult.CourtNotFound => BookingResult.SlotUnavailable,
             BookingWriteResult.LockUnavailable => BookingResult.TryAgain,
+            BookingWriteResult.AlreadyBookedAtTime => BookingResult.AlreadyBookedAtTime,
             _ => throw new ArgumentOutOfRangeException(nameof(writeResult))
         };
     }
@@ -93,7 +123,10 @@ public enum BookingResult
     SlotUnavailable,
     UpcomingLimitReached,
     SlotTaken,
-    TryAgain
+    TryAgain,
+    InvalidCourts,
+    AlreadyBookedAtTime,
+    InvalidDuration
 }
 
 public enum BookingCancellationResult

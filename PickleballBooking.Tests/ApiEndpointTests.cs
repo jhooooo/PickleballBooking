@@ -287,7 +287,7 @@ public sealed class ApiEndpointTests
         }
         else
         {
-            Assert.Equal("Your booking was cancelled. The court is open again.", Assert.IsType<MessageResponse>(objectResult.Value).Message);
+            Assert.Equal("Your booking was cancelled. The courts are open again.", Assert.IsType<MessageResponse>(objectResult.Value).Message);
         }
 
         Assert.Equal("user-a", store.CancelledUserId);
@@ -328,13 +328,16 @@ public sealed class ApiEndpointTests
         var httpContext = new DefaultHttpContext { RequestServices = provider };
         var controller = new SessionApiController(
             provider.GetRequiredService<IAntiforgery>(),
-            new FixedTimeProvider(NowUtc))
+            new FixedTimeProvider(NowUtc),
+            new BookingRules(MaxCourts: 3, MaxHours: 4))
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext }
         };
 
         var response = Assert.IsType<SessionResponse>(controller.Get().Value);
 
+        Assert.Equal(3, response.MaxCourts);
+        Assert.Equal(4, response.MaxHours);
         Assert.False(response.IsAuthenticated);
         Assert.Null(response.Email);
         Assert.Equal(new DateOnly(2026, 12, 27), response.Today);
@@ -509,8 +512,9 @@ public sealed class ApiEndpointTests
 
         public Task<BookingWriteResult> CreateAsync(
             string userId,
-            int courtNumber,
+            IReadOnlyCollection<int> courtNumbers,
             DateTimeOffset startUtc,
+            int durationHours,
             DateTimeOffset nowUtc,
             CancellationToken cancellationToken)
         {

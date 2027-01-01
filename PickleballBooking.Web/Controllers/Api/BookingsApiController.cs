@@ -21,7 +21,7 @@ public sealed class BookingsApiController(BookingService bookingService) : Contr
         }
 
         var bookings = await bookingService.GetMyBookingsAsync(userId, cancellationToken);
-        return bookings.Select(booking => BookingResponseFactory.Create(booking, bookingService)).ToList();
+        return BookingResponseFactory.CreateGroups(bookings, bookingService).ToArray();
     }
 
     [HttpPost]
@@ -35,16 +35,24 @@ public sealed class BookingsApiController(BookingService bookingService) : Contr
             return Unauthorized();
         }
 
+        if ((body.CourtNumber is null) == (body.CourtNumbers is null))
+        {
+            return BadRequest(new ApiError("invalid_courts", "Choose your courts."));
+        }
+
+        var courtNumbers = body.CourtNumbers ?? [body.CourtNumber!.Value];
         var result = await bookingService.BookAsync(
             userId,
-            body.CourtNumber,
+            courtNumbers,
             body.Date,
             body.StartHour,
-            cancellationToken);
+            cancellationToken,
+            body.DurationHours);
 
         return result switch
         {
-            BookingResult.Booked => StatusCode(StatusCodes.Status201Created, new MessageResponse("Your court is booked.")),
+            BookingResult.Booked => StatusCode(StatusCodes.Status201Created, new MessageResponse(
+                courtNumbers.Length == 1 ? "Your court is booked." : "Your courts are booked.")),
             BookingResult.DateOutsideBookingWindow => BadRequest(new ApiError(
                 "date_outside_window",
                 "Choose a date from today through 14 days ahead.")),
@@ -60,6 +68,13 @@ public sealed class BookingsApiController(BookingService bookingService) : Contr
             BookingResult.TryAgain => StatusCode(
                 StatusCodes.Status503ServiceUnavailable,
                 new ApiError("try_again", "Booking is busy right now. Please try again.")),
+            BookingResult.InvalidCourts => BadRequest(new ApiError(
+                "invalid_courts", $"Choose different courts, at most {bookingService.Rules.MaxCourts}.")),
+            BookingResult.AlreadyBookedAtTime => Conflict(new ApiError(
+                "already_booked",
+                "You already have a booking during this time. Cancel it to choose again.")),
+            BookingResult.InvalidDuration => BadRequest(new ApiError(
+                "invalid_duration", $"Hours per booking must be from 1 to {bookingService.Rules.MaxHours}.")),
             _ => StatusCode(
                 StatusCodes.Status500InternalServerError,
                 new ApiError("failed", "The booking could not be completed. Please try again."))
@@ -78,7 +93,7 @@ public sealed class BookingsApiController(BookingService bookingService) : Contr
         var result = await bookingService.CancelAsync(userId, id, cancellationToken);
         return result switch
         {
-            BookingCancellationResult.Cancelled => Ok(new MessageResponse("Your booking was cancelled. The court is open again.")),
+            BookingCancellationResult.Cancelled => Ok(new MessageResponse("Your booking was cancelled. The courts are open again.")),
             BookingCancellationResult.TooLate => Conflict(new ApiError(
                 "too_late",
                 "Cancellation is only allowed at least 25 hours before the slot starts.")),

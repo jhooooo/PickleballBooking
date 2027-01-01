@@ -21,6 +21,7 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddAntiforgery(ApiSecurity.ConfigureAntiforgery);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<FrontendAssetResolver>();
+builder.Services.AddSingleton(BookingRules.Read(builder.Configuration));
 var searchLimitShared = builder.Configuration.GetValue("AiSearch:SharedAcrossVisitors", true);
 
 builder.Services.AddRateLimiter(options =>

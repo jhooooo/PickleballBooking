@@ -6,8 +6,9 @@ public interface IBookingStore
 {
     Task<BookingWriteResult> CreateAsync(
         string userId,
-        int courtNumber,
+        IReadOnlyCollection<int> courtNumbers,
         DateTimeOffset startUtc,
+        int durationHours,
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken);
 
@@ -28,7 +29,8 @@ public enum BookingWriteResult
     UpcomingLimitReached,
     SlotTaken,
     CourtNotFound,
-    LockUnavailable
+    LockUnavailable,
+    AlreadyBookedAtTime
 }
 
 public enum BookingCancellationWriteResult

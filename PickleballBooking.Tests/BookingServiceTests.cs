@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using PickleballBooking.Web.Api;
 using PickleballBooking.Web.Data;
 using PickleballBooking.Web.Domain;
 using PickleballBooking.Web.Features.Availability;
@@ -65,6 +67,150 @@ public sealed class BookingServiceTests
         Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", 1, date, 8));
         Assert.Equal(BookingResult.UpcomingLimitReached, await service.BookAsync("user-a", 1, date, 9));
         Assert.Equal(2, store.CreatedBookings.Count);
+    }
+
+    [Fact]
+    public async Task BookAsync_TwoCourtsShareOneSlotAndCancelTogether()
+    {
+        var store = new InMemoryBookingStore();
+        var service = CreateService(store);
+        var date = new DateOnly(2026, 12, 28);
+
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", [1, 2], date, 10));
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", [1, 2], date, 11));
+        Assert.Equal(BookingResult.UpcomingLimitReached, await service.BookAsync("user-a", 1, date, 12));
+        var group = store.CreatedBookings.Where(booking => booking.StartUtc.Hour == 2).OrderBy(booking => booking.Id).ToArray();
+        Assert.Equal(2, group.Length);
+        Assert.Equal(group[0].Id, group[1].ParentBookingId);
+
+        Assert.Equal(BookingCancellationResult.Cancelled, await service.CancelAsync("user-a", group[0].Id));
+        Assert.All(group, booking => Assert.NotNull(booking.CancelledUtc));
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", 1, date, 12));
+    }
+
+    [Fact]
+    public async Task BookAsync_RejectsAnotherCourtAtAnAlreadyBookedTime()
+    {
+        var store = new InMemoryBookingStore();
+        var service = CreateService(store);
+        var date = new DateOnly(2026, 12, 27);
+
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", 1, date, 10));
+        Assert.Equal(BookingResult.AlreadyBookedAtTime, await service.BookAsync("user-a", 2, date, 10));
+        Assert.Single(store.CreatedBookings);
+    }
+
+    [Fact]
+    public async Task BookAsync_ThreeHoursOnTwoCourtsIsOneBookingPricedPerCourtHour()
+    {
+        var store = new InMemoryBookingStore();
+        var service = CreateService(store);
+        var friday = new DateOnly(2027, 1, 8);
+
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", [1, 2], friday, 15, default, 3));
+
+        var booking = Assert.Single(BookingResponseFactory.CreateGroups(store.CreatedBookings, service));
+        Assert.Equal(3, booking.DurationHours);
+        Assert.Equal([1, 2], booking.CourtNumbers);
+        Assert.Equal(15, booking.StartLocal.Hour);
+        Assert.Equal(340m, booking.PriceSgd);
+        Assert.Equal(6, store.CreatedBookings.Count);
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", 1, friday, 18));
+        Assert.Equal(BookingResult.UpcomingLimitReached, await service.BookAsync("user-a", 1, friday, 19));
+
+        Assert.Equal(BookingCancellationResult.Cancelled, await service.CancelAsync("user-a", booking.Id));
+        Assert.Equal(1, store.CreatedBookings.Count(row => row.CancelledUtc is null));
+    }
+
+    [Fact]
+    public async Task BookAsync_RejectsHoursThatOverlapTheUsersOwnBooking()
+    {
+        var store = new InMemoryBookingStore();
+        var service = CreateService(store);
+        var date = new DateOnly(2026, 12, 27);
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", 1, date, 12));
+
+        var result = await service.BookAsync("user-a", [2], date, 10, default, 3);
+
+        Assert.Equal(BookingResult.AlreadyBookedAtTime, result);
+        Assert.Single(store.CreatedBookings);
+    }
+
+    [Theory]
+    [InlineData(10, 0, BookingResult.InvalidDuration)]
+    [InlineData(10, 4, BookingResult.InvalidDuration)]
+    [InlineData(21, 3, BookingResult.SlotUnavailable)]
+    public async Task BookAsync_RejectsBadDurationsAndHoursPastClosing(int startHour, int hours, BookingResult expected)
+    {
+        var store = new InMemoryBookingStore();
+        var service = CreateService(store);
+
+        var result = await service.BookAsync("user-a", [1], new DateOnly(2026, 12, 27), startHour, default, hours);
+
+        Assert.Equal(expected, result);
+        Assert.Empty(store.CreatedBookings);
+    }
+
+    [Fact]
+    public async Task BookAsync_UsesTheConfiguredCourtAndHourLimits()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["BookingRules:MaxCourts"] = "3",
+                ["BookingRules:MaxHours"] = "1"
+            })
+            .Build();
+        var rules = BookingRules.Read(configuration);
+        var store = new InMemoryBookingStore();
+        var service = new BookingService(
+            new AvailabilityService(store, new FixedTimeProvider(NowUtc)), store, new FixedTimeProvider(NowUtc), rules);
+        var date = new DateOnly(2026, 12, 27);
+
+        Assert.Equal(BookingResult.InvalidDuration, await service.BookAsync("user-a", [1], date, 10, default, 2));
+        Assert.Equal(BookingResult.Booked, await service.BookAsync("user-a", [1, 2, 3], date, 10));
+    }
+
+    [Theory]
+    [InlineData("BookingRules:MaxCourts", "0")]
+    [InlineData("BookingRules:MaxCourts", "4")]
+    [InlineData("BookingRules:MaxHours", "17")]
+    public void BookingRules_RejectsValuesOutsideTheVenueLimits(string key, string value)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [key] = value })
+            .Build();
+
+        Assert.Throws<InvalidOperationException>(() => BookingRules.Read(configuration));
+    }
+
+    [Fact]
+    public async Task CancelAsync_UsesTheFirstHourForThe25HourCutoff()
+    {
+        var store = new InMemoryBookingStore();
+        var date = new DateOnly(2026, 12, 28);
+        Assert.Equal(BookingResult.Booked,
+            await CreateService(store).BookAsync("user-a", [1], date, 10, default, 3));
+        var later = CreateService(store, nowUtc: new DateTimeOffset(2026, 12, 27, 1, 1, 0, TimeSpan.Zero));
+
+        var result = await later.CancelAsync("user-a", store.CreatedBookings.Min(booking => booking.Id));
+
+        Assert.Equal(BookingCancellationResult.TooLate, result);
+        Assert.All(store.CreatedBookings, booking => Assert.Null(booking.CancelledUtc));
+    }
+
+    [Fact]
+    public async Task BookAsync_RejectsInvalidOrPartlyUnavailableSelectionsWithoutWriting()
+    {
+        var occupied = new Booking { CourtId = 2, StartUtc = new DateTimeOffset(2026, 12, 27, 2, 0, 0, TimeSpan.Zero) };
+        var store = new InMemoryBookingStore();
+        var service = CreateService(store, [occupied]);
+        var date = new DateOnly(2026, 12, 27);
+
+        Assert.Equal(BookingResult.InvalidCourts, await service.BookAsync("user-a", [1, 1], date, 10));
+        Assert.Equal(BookingResult.InvalidCourts, await service.BookAsync("user-a", [1, 2, 3], date, 10));
+        Assert.Equal(BookingResult.SlotUnavailable, await service.BookAsync("user-a", [1, 2], date, 10));
+        Assert.Empty(store.CreatedBookings);
     }
 
     [Fact]
@@ -211,36 +357,57 @@ public sealed class BookingServiceTests
 
         public Task<BookingWriteResult> CreateAsync(
             string userId,
-            int courtNumber,
+            IReadOnlyCollection<int> courtNumbers,
             DateTimeOffset startUtc,
+            int durationHours,
             DateTimeOffset nowUtc,
             CancellationToken cancellationToken)
         {
             lock (_sync)
             {
+                var startTimes = Enumerable.Range(0, durationHours)
+                    .Select(hour => startUtc.ToUniversalTime().AddHours(hour))
+                    .ToArray();
+                if (_bookings.Any(booking => booking.UserId == userId
+                    && booking.CancelledUtc is null && startTimes.Contains(booking.StartUtc)))
+                {
+                    return Task.FromResult(BookingWriteResult.AlreadyBookedAtTime);
+                }
+
                 var upcomingCount = _bookings.Count(booking =>
-                    booking.UserId == userId && booking.CancelledUtc is null && booking.StartUtc > nowUtc);
+                    booking.UserId == userId && booking.ParentBookingId is null
+                    && booking.CancelledUtc is null && booking.StartUtc > nowUtc);
                 if (upcomingCount >= 2)
                 {
                     return Task.FromResult(BookingWriteResult.UpcomingLimitReached);
                 }
 
                 if (_bookings.Any(booking =>
-                    booking.CourtId == courtNumber
-                    && booking.StartUtc.ToUniversalTime() == startUtc.ToUniversalTime()
+                    courtNumbers.Contains(booking.CourtId)
+                    && startTimes.Contains(booking.StartUtc.ToUniversalTime())
                     && booking.CancelledUtc is null))
                 {
                     return Task.FromResult(BookingWriteResult.SlotTaken);
                 }
 
-                _bookings.Add(new Booking
+                long? parentId = null;
+                foreach (var startTime in startTimes)
                 {
-                    Id = _nextId++,
-                    CourtId = courtNumber,
-                    UserId = userId,
-                    StartUtc = startUtc.ToUniversalTime(),
-                    Court = new Court { Id = courtNumber, Number = courtNumber, Name = $"Court {courtNumber}" }
-                });
+                    foreach (var courtNumber in courtNumbers)
+                    {
+                        var booking = new Booking
+                        {
+                            Id = _nextId++,
+                            ParentBookingId = parentId,
+                            CourtId = courtNumber,
+                            UserId = userId,
+                            StartUtc = startTime,
+                            Court = new Court { Id = courtNumber, Number = courtNumber, Name = $"Court {courtNumber}" }
+                        };
+                        _bookings.Add(booking);
+                        parentId ??= booking.Id;
+                    }
+                }
                 return Task.FromResult(BookingWriteResult.Created);
             }
         }
@@ -269,6 +436,7 @@ public sealed class BookingServiceTests
                 var booking = _bookings.SingleOrDefault(candidate =>
                     candidate.Id == bookingId
                     && candidate.UserId == userId
+                    && candidate.ParentBookingId is null
                     && candidate.CancelledUtc is null);
 
                 if (booking is null)
@@ -281,7 +449,11 @@ public sealed class BookingServiceTests
                     return Task.FromResult(BookingCancellationWriteResult.TooLate);
                 }
 
-                booking.CancelledUtc = nowUtc;
+                foreach (var courtBooking in _bookings.Where(candidate =>
+                    candidate.Id == bookingId || candidate.ParentBookingId == bookingId))
+                {
+                    courtBooking.CancelledUtc = nowUtc;
+                }
                 return Task.FromResult(BookingCancellationWriteResult.Cancelled);
             }
         }

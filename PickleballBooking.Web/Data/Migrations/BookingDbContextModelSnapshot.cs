@@ -445,6 +445,9 @@ namespace PickleballBooking.Web.Data.Migrations
                     b.Property<int>("CourtId")
                         .HasColumnType("int");
 
+                    b.Property<long?>("ParentBookingId")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset>("StartUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -454,6 +457,8 @@ namespace PickleballBooking.Web.Data.Migrations
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ParentBookingId");
 
                     b.HasIndex("CourtId", "StartUtc")
                         .IsUnique()
@@ -591,6 +596,11 @@ namespace PickleballBooking.Web.Data.Migrations
                         .HasForeignKey("CourtId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("PickleballBooking.Web.Domain.Booking", null)
+                        .WithMany()
+                        .HasForeignKey("ParentBookingId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "User")
                         .WithMany()

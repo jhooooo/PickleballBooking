@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using System.Text.RegularExpressions;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
 
@@ -85,6 +88,137 @@ public sealed class SqlServerBookingConcurrencyTests(SqlServerTestDatabase datab
             await dbContext.Bookings.CountAsync(booking =>
                 (booking.UserId == firstUserId || booking.UserId == secondUserId)
                 && booking.StartUtc == ToUtc(date, 10)));
+    }
+
+    [Fact]
+    public async Task ConcurrentSameTimeRequestsByOneUser_ExactlyOneSucceeds()
+    {
+        var date = GetBookableDate(DateTimeOffset.UtcNow, daysAhead: 5);
+        var userId = $"same-time-{Guid.NewGuid():N}";
+        await database.AddUsersAsync([userId]);
+
+        var results = await RunTogetherAsync([
+            () => BookAsync(userId, 2, date, 10),
+            () => BookAsync(userId, 3, date, 10)
+        ]);
+        Assert.Single(results, result => result == BookingResult.Booked);
+        Assert.Single(results, result => result == BookingResult.AlreadyBookedAtTime);
+
+        await using var dbContext = database.CreateDbContext();
+        Assert.Equal(1, await dbContext.Bookings.CountAsync(booking => booking.UserId == userId));
+    }
+
+    [Fact]
+    public async Task ThreeHourWrite_GroupsRowsAndRollsBackWhenALaterHourIsTaken()
+    {
+        var date = GetBookableDate(DateTimeOffset.UtcNow, daysAhead: 8);
+        var owner = $"later-owner-{Guid.NewGuid():N}";
+        var requester = $"long-request-{Guid.NewGuid():N}";
+        await database.AddUsersAsync([owner, requester]);
+        Assert.Equal(BookingResult.Booked, await BookAsync(owner, 2, date, 12));
+
+        await using var dbContext = database.CreateDbContext();
+        var store = new EFBookingStore(dbContext);
+        Assert.Equal(BookingWriteResult.SlotTaken,
+            await store.CreateAsync(requester, [1, 2], ToUtc(date, 10), 3, DateTimeOffset.UtcNow, default));
+        dbContext.ChangeTracker.Clear();
+        Assert.Equal(0, await dbContext.Bookings.CountAsync(booking => booking.UserId == requester));
+
+        Assert.Equal(BookingWriteResult.Created,
+            await store.CreateAsync(requester, [1, 3], ToUtc(date, 10), 3, DateTimeOffset.UtcNow, default));
+        var rows = await dbContext.Bookings.Where(booking => booking.UserId == requester).OrderBy(booking => booking.Id).ToArrayAsync();
+        Assert.Equal(6, rows.Length);
+        Assert.Equal(ToUtc(date, 10), rows[0].StartUtc);
+        Assert.All(rows.Skip(1), row => Assert.Equal(rows[0].Id, row.ParentBookingId));
+        Assert.Equal(BookingWriteResult.AlreadyBookedAtTime,
+            await store.CreateAsync(requester, [2], ToUtc(date, 11), 2, DateTimeOffset.UtcNow, default));
+    }
+
+    [Fact]
+    public async Task MultiCourtWrite_WhenOneCourtIsTaken_RollsBackBoth()
+    {
+        var date = GetBookableDate(DateTimeOffset.UtcNow, daysAhead: 6);
+        var owner = $"occupied-{Guid.NewGuid():N}";
+        var requester = $"multi-request-{Guid.NewGuid():N}";
+        await database.AddUsersAsync([owner, requester]);
+        Assert.Equal(BookingResult.Booked, await BookAsync(owner, 2, date, 10));
+
+        await using var dbContext = database.CreateDbContext();
+        var store = new EFBookingStore(dbContext);
+        var result = await store.CreateAsync(requester, [1, 2], ToUtc(date, 10), 1, DateTimeOffset.UtcNow, default);
+        Assert.Equal(BookingWriteResult.SlotTaken, result);
+        Assert.Equal(0, await dbContext.Bookings.CountAsync(booking => booking.UserId == requester));
+    }
+
+    [Fact]
+    public async Task TwoCourtsBookedTogether_CreateOneGroup()
+    {
+        var date = GetBookableDate(DateTimeOffset.UtcNow, daysAhead: 7);
+        var userId = $"two-courts-{Guid.NewGuid():N}";
+        await database.AddUsersAsync([userId]);
+        await using var dbContext = database.CreateDbContext();
+        var service = new BookingService(
+            new AvailabilityService(new EFBookingAvailabilityReader(dbContext), TimeProvider.System),
+            new EFBookingStore(dbContext),
+            TimeProvider.System);
+
+        Assert.Equal(BookingResult.Booked, await service.BookAsync(userId, [1, 2], date, 10));
+        var rows = await dbContext.Bookings.Where(booking => booking.UserId == userId).OrderBy(booking => booking.Id).ToArrayAsync();
+        Assert.Equal(2, rows.Length);
+        Assert.Null(rows[0].ParentBookingId);
+        Assert.Equal(rows[0].Id, rows[1].ParentBookingId);
+
+        Assert.Equal(BookingCancellationResult.Cancelled, await service.CancelAsync(userId, rows[0].Id));
+        Assert.Equal(0, await dbContext.Bookings.CountAsync(booking => booking.UserId == userId && booking.CancelledUtc == null));
+    }
+
+    [Fact]
+    public async Task Migration_MergesActiveSameTimeBookingsAndPreservesCancelledHistory()
+    {
+        var isolated = new SqlServerTestDatabase();
+        await isolated.InitializeAsync();
+        try
+        {
+            await using var dbContext = isolated.CreateDbContext();
+            var migrator = dbContext.GetService<IMigrator>();
+            await migrator.MigrateAsync("20270101094024_AddMcpOAuth");
+            var userId = $"migration-{Guid.NewGuid():N}";
+            await isolated.AddUsersAsync([userId]);
+            var start = ToUtc(GetBookableDate(DateTimeOffset.UtcNow, 2), 10);
+            var cancelled = DateTimeOffset.UtcNow;
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO [Bookings] ([CourtId], [UserId], [StartUtc], [CancelledUtc]) VALUES (1, {userId}, {start}, NULL), (2, {userId}, {start}, NULL), (3, {userId}, {start}, {cancelled})");
+
+            var script = migrator.GenerateScript(
+                "20270101094024_AddMcpOAuth",
+                "20270101155247_AddMultiCourtBookings",
+                MigrationsSqlGenerationOptions.Idempotent);
+            await dbContext.Database.OpenConnectionAsync();
+            foreach (var _ in Enumerable.Range(0, 2))
+            {
+                foreach (var batch in Regex.Split(script, @"(?im)^[ \t]*GO[ \t]*\r?$"))
+                {
+                    if (string.IsNullOrWhiteSpace(batch))
+                    {
+                        continue;
+                    }
+
+                    await using var command = dbContext.Database.GetDbConnection().CreateCommand();
+                    command.CommandText = batch;
+                    await command.ExecuteNonQueryAsync();
+                }
+            }
+            var rows = await dbContext.Bookings.Where(booking => booking.UserId == userId).OrderBy(booking => booking.Id).ToArrayAsync();
+            Assert.Equal(3, rows.Length);
+            Assert.Null(rows[0].ParentBookingId);
+            Assert.Equal(rows[0].Id, rows[1].ParentBookingId);
+            Assert.Null(rows[2].ParentBookingId);
+            Assert.NotNull(rows[2].CancelledUtc);
+        }
+        finally
+        {
+            await isolated.DisposeAsync();
+        }
     }
 
     private async Task<BookingResult> BookAsync(

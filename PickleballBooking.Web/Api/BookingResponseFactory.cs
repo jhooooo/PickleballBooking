@@ -8,14 +8,24 @@ public static class BookingResponseFactory
 {
     private static readonly TimeSpan SingaporeOffset = TimeSpan.FromHours(8);
 
-    public static BookingResponse Create(Booking booking, BookingService bookingService)
+    public static IReadOnlyCollection<BookingResponse> CreateGroups(
+        IEnumerable<Booking> bookings,
+        BookingService bookingService)
     {
-        var startLocal = booking.StartUtc.ToOffset(SingaporeOffset);
-        return new BookingResponse(
-            booking.Id,
-            booking.Court.Number,
-            startLocal,
-            AvailabilityService.GetPrice(startLocal),
-            bookingService.CanCancel(booking.StartUtc));
+        return bookings.GroupBy(booking => booking.ParentBookingId ?? booking.Id)
+            .Select(group =>
+            {
+                var startUtc = group.Min(booking => booking.StartUtc);
+                var courts = group.Select(booking => booking.Court.Number).Distinct().Order().ToArray();
+                return new BookingResponse(
+                    group.Key,
+                    courts[0],
+                    startUtc.ToOffset(SingaporeOffset),
+                    group.Sum(booking => AvailabilityService.GetPrice(booking.StartUtc.ToOffset(SingaporeOffset))),
+                    bookingService.CanCancel(startUtc),
+                    courts,
+                    group.Select(booking => booking.StartUtc).Distinct().Count());
+            })
+            .ToArray();
     }
 }

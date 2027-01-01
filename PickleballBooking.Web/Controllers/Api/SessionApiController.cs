@@ -1,12 +1,13 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
 using PickleballBooking.Web.Api;
+using PickleballBooking.Web.Features.Bookings;
 
 namespace PickleballBooking.Web.Controllers.Api;
 
 [ApiController]
 [Route("api/session")]
-public sealed class SessionApiController(IAntiforgery antiforgery, TimeProvider timeProvider) : ControllerBase
+public sealed class SessionApiController(IAntiforgery antiforgery, TimeProvider timeProvider, BookingRules rules) : ControllerBase
 {
     [HttpGet]
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
@@ -21,6 +22,8 @@ public sealed class SessionApiController(IAntiforgery antiforgery, TimeProvider 
             tokens.HeaderName ?? ApiSecurity.AntiforgeryHeaderName,
             tokens.RequestToken ?? string.Empty,
             today,
-            today.AddDays(14));
+            today.AddDays(14),
+            rules.MaxCourts,
+            rules.MaxHours);
     }
 }
