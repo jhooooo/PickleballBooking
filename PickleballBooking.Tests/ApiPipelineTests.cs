@@ -97,6 +97,42 @@ public sealed class ApiPipelineTests
     }
 
     [Fact]
+    public async Task SignedIn_CanSubmitTwoCourtsAndRejectsDuplicateCourts()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient("user-a");
+        var token = await GetToken(client);
+        client.DefaultRequestHeaders.Add(ApiSecurity.AntiforgeryHeaderName, token);
+
+        var response = await client.PostAsJsonAsync("/api/bookings", new
+        {
+            date = "2027-01-08", courtNumbers = new[] { 1, 2 }, startHour = 16
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal([1, 2], factory.Store.CreatedCourtNumbers);
+        Assert.Equal(1, factory.Store.CreatedDurationHours);
+
+        var threeHours = await client.PostAsJsonAsync("/api/bookings", new
+        {
+            date = "2027-01-08", courtNumbers = new[] { 1, 2 }, startHour = 15, durationHours = 3
+        });
+        Assert.Equal(HttpStatusCode.Created, threeHours.StatusCode);
+        Assert.Equal(3, factory.Store.CreatedDurationHours);
+
+        var tooLong = await client.PostAsJsonAsync("/api/bookings", new
+        {
+            date = "2027-01-08", courtNumber = 1, startHour = 15, durationHours = 4
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+
+        var invalid = await client.PostAsJsonAsync("/api/bookings", new
+        {
+            date = "2027-01-08", courtNumbers = new[] { 1, 1 }, startHour = 16
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [Fact]
     public async Task User_CannotCancelAnotherUsersBooking()
     {
         using var factory = new TestFactory();
@@ -284,6 +320,11 @@ public sealed class ApiPipelineTests
         using var factory = new TestFactory();
         factory.Store.Bookings.Add(NewBooking(7, "user-a"));
         factory.Store.Bookings.Add(NewBooking(8, "user-b"));
+        var secondCourt = NewBooking(9, "user-a");
+        secondCourt.ParentBookingId = 7;
+        secondCourt.CourtId = 2;
+        secondCourt.Court = new Court { Id = 2, Number = 2 };
+        factory.Store.Bookings.Add(secondCourt);
         using var httpClient = factory.CreateTestClient();
         httpClient.BaseAddress = new Uri("https://booking.test/");
         httpClient.DefaultRequestHeaders.Authorization =
@@ -310,7 +351,10 @@ public sealed class ApiPipelineTests
         var bookings = JsonSerializer.Deserialize<List<BookingResponse>>(
             result.StructuredContent!.Value.GetRawText(),
             JsonSerializerOptions.Web);
-        Assert.Equal([7L], bookings!.Select(booking => booking.Id).ToArray());
+        var booking = Assert.Single(bookings!);
+        Assert.Equal(7L, booking.Id);
+        Assert.Equal([1, 2], booking.CourtNumbers);
+        Assert.Equal(120m, booking.PriceSgd);
     }
 
     [Fact]
@@ -619,16 +663,23 @@ public sealed class ApiPipelineTests
 
         public string? CreatedUserId { get; private set; }
 
+        public IReadOnlyCollection<int> CreatedCourtNumbers { get; private set; } = [];
+
+        public int CreatedDurationHours { get; private set; }
+
         public DateTimeOffset? CreatedStartUtc { get; private set; }
 
         public Task<BookingWriteResult> CreateAsync(
             string userId,
-            int courtNumber,
+            IReadOnlyCollection<int> courtNumbers,
             DateTimeOffset startUtc,
+            int durationHours,
             DateTimeOffset nowUtc,
             CancellationToken cancellationToken)
         {
             CreatedUserId = userId;
+            CreatedCourtNumbers = courtNumbers.ToArray();
+            CreatedDurationHours = durationHours;
             CreatedStartUtc = startUtc;
             return Task.FromResult(BookingWriteResult.Created);
         }

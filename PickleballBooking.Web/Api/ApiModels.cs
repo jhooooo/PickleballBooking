@@ -10,7 +10,9 @@ public sealed record SessionResponse(
     string AntiforgeryHeaderName,
     string AntiforgeryToken,
     DateOnly Today,
-    DateOnly MaxDate);
+    DateOnly MaxDate,
+    int MaxCourts,
+    int MaxHours);
 
 public sealed record SlotResponse(int CourtNumber, DateTimeOffset StartLocal, int StartHour, decimal PriceSgd);
 
@@ -40,10 +42,14 @@ public sealed class CreateBookingRequest
     public DateOnly Date { get; set; }
 
     [Range(1, 3)]
-    public int CourtNumber { get; set; }
+    public int? CourtNumber { get; set; }
+
+    public int[]? CourtNumbers { get; set; }
 
     [Range(7, 22)]
     public int StartHour { get; set; }
+
+    public int DurationHours { get; set; } = 1;
 }
 
 public sealed record BookingResponse(
@@ -51,6 +57,8 @@ public sealed record BookingResponse(
     int CourtNumber,
     DateTimeOffset StartLocal,
     decimal PriceSgd,
-    bool CanCancel);
+    bool CanCancel,
+    IReadOnlyCollection<int> CourtNumbers,
+    int DurationHours);
 
 public sealed record MessageResponse(string Message);

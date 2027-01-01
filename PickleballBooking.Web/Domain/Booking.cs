@@ -6,6 +6,8 @@ public sealed class Booking
 {
     public long Id { get; set; }
 
+    public long? ParentBookingId { get; set; }
+
     public int CourtId { get; set; }
 
     public Court Court { get; set; } = null!;

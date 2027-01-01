@@ -30,6 +30,6 @@ public sealed class MyBookingsMcpTools
         }
 
         var bookings = await bookingService.GetMyBookingsAsync(userId, cancellationToken);
-        return bookings.Select(booking => BookingResponseFactory.Create(booking, bookingService)).ToArray();
+        return BookingResponseFactory.CreateGroups(bookings, bookingService);
     }
 }

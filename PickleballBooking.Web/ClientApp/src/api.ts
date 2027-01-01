@@ -4,6 +4,8 @@ export type Session = {
   antiforgeryToken: string
   today: string
   maxDate: string
+  maxCourts: number
+  maxHours: number
 }
 
 export async function request<T>(url: string, options?: RequestInit): Promise<T> {

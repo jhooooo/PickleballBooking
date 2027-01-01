@@ -16,11 +16,11 @@
 ## Version 1 booking rules
 
 - Venue hours are 07:00–23:00 Singapore time daily; one-hour slots begin on the hour, with the last slot 22:00–23:00.
-- There are three courts. Version 1 bookings are one court for one hour.
+- There are three courts. A booking is courts for back-to-back hours (same hours on each court) under one booking ID, limited by `BookingRules:MaxCourts` (default 2) and `BookingRules:MaxHours` (default 3); users may hold at most two upcoming bookings.
 - Prices are SGD 50 normally and SGD 60 from Friday 16:00 onward and all day Saturday/Sunday. Apply the rate for the slot's Singapore-local start time.
 - Only today through 14 days ahead may be considered for booking; reject slots already started, outside operating hours, or beyond the horizon.
 - Enforce no overlapping booking of the same court and time, including concurrent requests. Users may view/change only their own bookings; availability results must not disclose who booked a slot.
-- Customers cancel up to and including 25 hours before start. A cancelled slot becomes available again.
+- Customers cancel up to and including 25 hours before the first hour. Cancellation releases every court and hour in the booking.
 - Do not add payments or other “Later” features in Version 1; players pay at the venue.
 
 ## Quality

@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { errorMessage, post, request, type Session } from './api'
+import AppDialog from './AppDialog'
 
 type Booking = {
   id: number
   courtNumber: number
+  courtNumbers: number[]
   startLocal: string
   priceSgd: number
   canCancel: boolean
+  durationHours: number
 }
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -22,6 +25,7 @@ export default function MyBookings({ initialNotice }: { initialNotice: string })
   const [notice, setNotice] = useState(initialNotice)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pendingCancel, setPendingCancel] = useState<Booking | null>(null)
 
   useEffect(() => {
     let active = true
@@ -42,7 +46,7 @@ export default function MyBookings({ initialNotice }: { initialNotice: string })
   }, [])
 
   async function cancel(booking: Booking) {
-    if (!session || !window.confirm('Cancel this booking?')) return
+    if (!session) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -55,6 +59,16 @@ export default function MyBookings({ initialNotice }: { initialNotice: string })
     } finally {
       setBusy(false)
     }
+  }
+
+  function courtLabel(booking: Booking) {
+    return `${booking.courtNumbers.length === 1 ? 'COURT' : 'COURTS'} ${booking.courtNumbers.join(', ')}`
+  }
+
+  function timeRange(booking: Booking) {
+    const start = new Date(booking.startLocal)
+    const end = new Date(start.getTime() + booking.durationHours * 60 * 60 * 1000)
+    return `${timeFormat.format(start)}–${timeFormat.format(end)} Singapore time`
   }
 
   return <>
@@ -71,18 +85,20 @@ export default function MyBookings({ initialNotice }: { initialNotice: string })
         : bookings?.length === 0
           ? <div className="empty-state"><h3>You have no bookings yet</h3><p>Browse available times and book a court for your next game.</p><a className="primary-button account-submit" href="/">Find a court</a></div>
           : bookings && <div className="my-bookings-list">
-            {bookings.map(booking => {
-              const start = new Date(booking.startLocal)
-              const end = new Date(start.getTime() + 60 * 60 * 1000)
-              return <article className="my-booking-card" key={booking.id}>
-                <div><span className="slot-court">COURT {booking.courtNumber}</span>
-                  <h2>{dateFormat.format(start)}</h2>
-                  <p className="my-booking-time">{timeFormat.format(start)}–{timeFormat.format(end)} Singapore time</p></div>
-                <span className="slot-price">SGD {booking.priceSgd}</span>
-                {booking.canCancel && <button className="cancel-booking-button" disabled={busy} onClick={() => void cancel(booking)}>Cancel booking</button>}
-              </article>
-            })}
+            {bookings.map(booking => <article className="my-booking-card" key={booking.id}>
+              <div><span className="slot-court">{courtLabel(booking)}</span>
+                <h2>{dateFormat.format(new Date(booking.startLocal))}</h2>
+                <p className="my-booking-time">{timeRange(booking)}</p></div>
+              <span className="slot-price">SGD {booking.priceSgd}</span>
+              {booking.canCancel && <button className="cancel-booking-button" disabled={busy} onClick={() => setPendingCancel(booking)}>Cancel booking</button>}
+            </article>)}
           </div>}
     </section>
+    {pendingCancel && <AppDialog eyebrow="CANCEL BOOKING" title="Cancel this booking?"
+      cancelText="Keep booking" confirmText="Yes, cancel it" onCancel={() => setPendingCancel(null)}
+      onConfirm={() => { setPendingCancel(null); void cancel(pendingCancel) }}>
+      <p><strong>{courtLabel(pendingCancel)}</strong></p>
+      <p>{dateFormat.format(new Date(pendingCancel.startLocal))}, <strong>{timeRange(pendingCancel)}</strong></p>
+    </AppDialog>}
   </>
 }

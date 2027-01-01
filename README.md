@@ -1,6 +1,6 @@
 # Pickleball Booking
 
-A Version 1 booking website for one Singapore venue. Players can view court availability and prices, register or sign in, book one-hour court slots, view their bookings, and cancel eligible bookings.
+A Version 1 booking website for one Singapore venue. Players can view court availability and prices, register or sign in, book courts for up to three hours, view their bookings, and cancel eligible bookings.
 
 ## How I built this
 
@@ -9,13 +9,22 @@ I started with the concept, writing and refining the requirements before buildin
 ## Version 1 rules
 
 - Three courts, open daily from 07:00 to 23:00 Singapore time. Slots start on the hour; the last slot is 22:00–23:00.
-- Bookings are for one court and one hour.
+- A booking covers one or more courts for one or more back-to-back hours, with the same hours on each court. By default the limits are two courts and three hours (see [Booking limits](#booking-limits)). Courts and hours are chosen when booking; to change them, cancel the booking and book again.
 - Booking dates are limited to today through 14 days ahead. A slot that has started cannot be booked.
 - Each player may have at most two upcoming bookings.
-- Prices are SGD 50 normally and SGD 60 from Friday 16:00 onward and all day Saturday and Sunday.
-- Cancellation is allowed up to and including 25 hours before the slot starts.
+- Prices are per court per hour: SGD 50 normally and SGD 60 from Friday 16:00 onward and all day Saturday and Sunday.
+- Cancellation is allowed up to and including 25 hours before the first hour starts and releases the whole booking.
 - Players can see and manage only their own bookings. The database prevents overlapping active bookings for a court.
 - Players pay at the venue; online payments are not part of Version 1.
+
+## Booking limits
+
+| Setting | Default | Allowed |
+|---|---|---|
+| `BookingRules:MaxCourts` (courts per booking) | 2 | 1–3 |
+| `BookingRules:MaxHours` (back-to-back hours per booking) | 3 | 1–16 |
+
+The defaults are in `PickleballBooking.Web/appsettings.json`. To change them in production without redeploying, open the web app in Azure Portal, go to **Settings > Environment variables**, add `BookingRules__MaxCourts` or `BookingRules__MaxHours` (two underscores), and select **Apply**. Azure restarts the app; players with the page already open need to refresh it. A value outside the allowed range stops the app from starting, so check the site after changing it. Existing bookings are not changed when a limit is lowered.
 
 ## Technology
 
@@ -54,6 +63,8 @@ dotnet ef database update --project .\PickleballBooking.Web --startup-project .\
 
 The ownership migration requires every existing booking to have a valid owner. If migrating a database that already contains bookings, assign owners before applying that migration; it intentionally fails rather than leave bookings without an owner.
 
+The multi-court migration groups existing active bookings for the same user and start time under the lowest existing booking ID. It stops if more than two such court reservations exist. Cancelled booking history is preserved.
+
 Without a configured connection string, the website can start, but account and live availability features are unavailable.
 
 ## Natural-language availability search
@@ -85,6 +96,8 @@ The Azure workflow runs only after the `CI` workflow succeeds for a push to `mai
 ## JSON endpoints
 
 The React front end uses these endpoints, which call the existing services: `GET /api/session` (sign-in state and anti-forgery token), `GET /api/availability?date=`, `POST /api/availability/search`, `GET /api/bookings`, `POST /api/bookings` and `POST /api/bookings/{id}/cancel`. Every POST must send the token from `/api/session` in the `X-CSRF-TOKEN` header. Unauthenticated calls get 401 JSON instead of a redirect, the AI search keeps its 429 limit with a JSON message, and unhandled errors return a JSON 500.
+
+Booking requests accept either the existing `courtNumber` or a `courtNumbers` array of distinct courts, plus an optional `durationHours` (default one), both within the [booking limits](#booking-limits). Booking responses include `courtNumbers`, `durationHours`, the total `priceSgd`, and the first court as `courtNumber` for existing clients. Cancelling by the booking ID cancels the entire group.
 
 ## MCP tools and OAuth
 
@@ -137,6 +150,8 @@ dotnet ef migrations script 20261226104146_AddBookingOwnership 20270101094024_Ad
 ```
 
 Before applying the script, take a production database backup and verify that it can be restored. Review the generated SQL and apply it with the approved SQL deployment process, then deploy the application. For this additive schema change, rollback application code by redeploying the previous version and leave the new OpenIddict tables in place. Restore the database only if verified data/schema corruption requires it; account for and preserve writes made after the backup point.
+
+For multi-court bookings, review and apply `PickleballBooking.Web/Data/Migrations/AddMultiCourtBookings.sql` only after a verified backup. Stop booking writes before applying it and keep them stopped until the new application is deployed: older application versions do not understand grouped bookings. The migration retains the lowest ID for existing active same-time reservations. Do not roll back to the older app or drop the grouping column without a reviewed reconciliation plan; older code would treat grouped courts as separate bookings and could cancel only one court. The migration's down operation refuses to drop the column while grouped rows exist.
 
 ## Run the local bug-fix agent
 
@@ -203,7 +218,7 @@ Choose **Streamable HTTP** and enter `http://localhost:5125/mcp`. Connect, selec
 
 ## React front end
 
-The React and TypeScript app lives in `PickleballBooking.Web/ClientApp` (Vite). It is served by the same ASP.NET Core app through a Razor shell at `/` and `/Bookings/Mine` (also available at `/app`). Sign-in and register stay Razor. Booking and cancellation require browser confirmation; cancellation is offered only when the service says it is allowed.
+The React and TypeScript app lives in `PickleballBooking.Web/ClientApp` (Vite). It is served by the same ASP.NET Core app through a Razor shell at `/` and `/Bookings/Mine` (also available at `/app`). Sign-in and register stay Razor. Booking and cancellation ask for confirmation in a site-styled dialog; cancellation is offered only when the service says it is allowed.
 
 ```powershell
 cd .\PickleballBooking.Web\ClientApp
