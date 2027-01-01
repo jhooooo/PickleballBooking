@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -10,6 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using PickleballBooking.Web.Api;
 using PickleballBooking.Web.Domain;
 using PickleballBooking.Web.Features.Availability;
@@ -166,6 +170,125 @@ public sealed class ApiPipelineTests
         Assert.DoesNotContain("boom", body);
     }
 
+    [Fact]
+    public async Task Mcp_ListsOnlyGetFreeSlotsAndReturnsApiAvailabilityWithoutBookerDetails()
+    {
+        using var factory = new TestFactory();
+        factory.Store.Bookings.Add(NewBooking(7, "private-user-id"));
+        using var httpClient = factory.CreateTestClient();
+        await using var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(httpClient.BaseAddress!, "/mcp"),
+                TransportMode = HttpTransportMode.StreamableHttp
+            },
+            httpClient);
+        await using var mcpClient = await McpClient.CreateAsync(
+            transport,
+            cancellationToken: CancellationToken.None);
+
+        var tools = await mcpClient.ListToolsAsync(cancellationToken: CancellationToken.None);
+
+        var tool = Assert.Single(tools);
+        Assert.Equal("get_free_slots", tool.Name);
+        Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
+
+        var result = await mcpClient.CallToolAsync(
+            "get_free_slots",
+            new Dictionary<string, object?> { ["date"] = Friday.ToString("yyyy-MM-dd") },
+            cancellationToken: CancellationToken.None);
+        var apiBody = await httpClient.GetStringAsync(
+            $"/api/availability?date={Friday:yyyy-MM-dd}");
+
+        Assert.NotEqual(true, result.IsError);
+        var structured = Assert.NotNull(result.StructuredContent);
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse(structured.GetRawText()),
+            JsonNode.Parse(apiBody)));
+        Assert.DoesNotContain("private-user-id", structured.GetRawText(), StringComparison.Ordinal);
+
+        var apiAvailability = JsonSerializer.Deserialize<AvailabilityResponse>(
+            apiBody,
+            JsonSerializerOptions.Web)!;
+        Assert.DoesNotContain(apiAvailability.Slots, slot => slot.CourtNumber == 1 && slot.StartHour == 16);
+    }
+
+    [Theory]
+    [InlineData("January 8, 2027", "yyyy-MM-dd")]
+    [InlineData("2027-01-11", "today through 14 days ahead")]
+    public async Task Mcp_BadDateReturnsReadableNonHtmlToolError(string date, string expectedMessage)
+    {
+        using var factory = new TestFactory();
+        var recorder = new RecordingHandler { InnerHandler = factory.Server.CreateHandler() };
+        using var httpClient = new HttpClient(recorder)
+        {
+            BaseAddress = new Uri("http://localhost")
+        };
+        await using var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(httpClient.BaseAddress!, "/mcp"),
+                TransportMode = HttpTransportMode.StreamableHttp
+            },
+            httpClient);
+        await using var mcpClient = await McpClient.CreateAsync(
+            transport,
+            cancellationToken: CancellationToken.None);
+
+        var result = await mcpClient.CallToolAsync(
+            "get_free_slots",
+            new Dictionary<string, object?> { ["date"] = date },
+            cancellationToken: CancellationToken.None);
+
+        Assert.True(result.IsError);
+        var text = Assert.Single(result.Content.OfType<TextContentBlock>()).Text;
+        Assert.Contains(expectedMessage, text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            recorder.MediaTypes,
+            mediaType => string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Mcp_61stRequestReturnsNonHtml429()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient();
+
+        for (var requestNumber = 1; requestNumber <= 60; requestNumber++)
+        {
+            using var request = McpListToolsRequest(requestNumber);
+            using var allowed = await client.SendAsync(request);
+            Assert.True(
+                allowed.StatusCode == HttpStatusCode.OK,
+                $"Request {requestNumber}: {(int)allowed.StatusCode} {await allowed.Content.ReadAsStringAsync()}");
+        }
+
+        using var limitedRequest = McpListToolsRequest(61);
+        using var limited = await client.SendAsync(limitedRequest);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotEqual("text/html", limited.Content.Headers.ContentType?.MediaType);
+        var error = await limited.Content.ReadFromJsonAsync<ApiError>();
+        Assert.Equal("rate_limited", error!.Code);
+    }
+
+    [Fact]
+    public async Task Mcp_IsNotRegisteredWithoutDatabaseConnectionString()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("ConnectionStrings:Booking", string.Empty));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+        using var request = McpListToolsRequest(1);
+
+        using var response = await client.SendAsync(request);
+
+        Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotEqual("text/html", response.Content.Headers.ContentType?.MediaType);
+    }
+
     private static async Task<string> GetToken(HttpClient client)
     {
         var session = await client.GetFromJsonAsync<SessionResponse>("/api/session");
@@ -187,6 +310,32 @@ public sealed class ApiPipelineTests
             Content = JsonContent.Create(new { request = "friday afternoon" })
         };
         request.Headers.Add(ApiSecurity.AntiforgeryHeaderName, token);
+        return request;
+    }
+
+    private static HttpRequestMessage McpListToolsRequest(int id)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = JsonContent.Create(new
+            {
+                jsonrpc = "2.0",
+                id,
+                method = "tools/list",
+                @params = new
+                {
+                    _meta = new Dictionary<string, object>
+                    {
+                        ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+                        ["io.modelcontextprotocol/clientCapabilities"] = new { }
+                    }
+                }
+            })
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("Mcp-Method", "tools/list");
         return request;
     }
 
@@ -248,6 +397,20 @@ public sealed class ApiPipelineTests
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class RecordingHandler : DelegatingHandler
+    {
+        public List<string?> MediaTypes { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            MediaTypes.Add(response.Content.Headers.ContentType?.MediaType);
+            return response;
+        }
     }
 
     private sealed class FakeGemini : IAvailabilityRequestInterpreter
