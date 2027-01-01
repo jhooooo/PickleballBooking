@@ -4,8 +4,11 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Encodings.Web;
+using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +21,7 @@ using PickleballBooking.Web.Api;
 using PickleballBooking.Web.Domain;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
+using PickleballBooking.Web.Features.Mcp;
 using PickleballBooking.Web.Features.NaturalLanguageSearch;
 
 namespace PickleballBooking.Tests;
@@ -213,6 +217,127 @@ public sealed class ApiPipelineTests
         Assert.DoesNotContain(apiAvailability.Slots, slot => slot.CourtNumber == 1 && slot.StartHour == 16);
     }
 
+    [Fact]
+    public async Task McpAccount_RequiresBearerAndAdvertisesProtectedResourceMetadata()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient();
+        client.BaseAddress = new Uri("https://booking.test/");
+        using var request = McpListToolsRequest(1, "/mcp/account");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Unauthorized,
+            await response.Content.ReadAsStringAsync());
+        Assert.Contains(
+            response.Headers.WwwAuthenticate,
+            header => header.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase)
+                && header.Parameter?.Contains(
+                    "https://booking.test/.well-known/oauth-protected-resource/mcp/account",
+                    StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public async Task McpAccount_DoesNotAcceptWebsiteIdentityCookie()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient();
+        client.BaseAddress = new Uri("https://booking.test/");
+        var cookieOptions = factory.Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(IdentityConstants.ApplicationScheme);
+        var ticket = new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, "user-a")],
+                IdentityConstants.ApplicationScheme)),
+            IdentityConstants.ApplicationScheme);
+        var protectedTicket = cookieOptions.TicketDataFormat!.Protect(ticket);
+        var cookieName = cookieOptions.Cookie.Name
+            ?? CookieAuthenticationDefaults.CookiePrefix + IdentityConstants.ApplicationScheme;
+        client.DefaultRequestHeaders.Add("Cookie", $"{cookieName}={protectedTicket}");
+
+        using var request = McpListToolsRequest(1, "/mcp/account");
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task McpAccount_RequiresBookingsReadScope()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient();
+        client.BaseAddress = new Uri("https://booking.test/");
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", "wrong-scope");
+        using var request = McpListToolsRequest(1, "/mcp/account");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task McpAccount_ReturnsOnlyTheBearerUsersBookings()
+    {
+        using var factory = new TestFactory();
+        factory.Store.Bookings.Add(NewBooking(7, "user-a"));
+        factory.Store.Bookings.Add(NewBooking(8, "user-b"));
+        using var httpClient = factory.CreateTestClient();
+        httpClient.BaseAddress = new Uri("https://booking.test/");
+        httpClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", "user-a");
+        await using var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(httpClient.BaseAddress!, "/mcp/account"),
+                TransportMode = HttpTransportMode.StreamableHttp
+            },
+            httpClient);
+        await using var mcpClient = await McpClient.CreateAsync(
+            transport,
+            cancellationToken: CancellationToken.None);
+
+        var tool = Assert.Single(await mcpClient.ListToolsAsync(cancellationToken: CancellationToken.None));
+        Assert.Equal("get_my_bookings", tool.Name);
+        var result = await mcpClient.CallToolAsync(
+            "get_my_bookings",
+            new Dictionary<string, object?>(),
+            cancellationToken: CancellationToken.None);
+
+        Assert.NotEqual(true, result.IsError);
+        var bookings = JsonSerializer.Deserialize<List<BookingResponse>>(
+            result.StructuredContent!.Value.GetRawText(),
+            JsonSerializerOptions.Web);
+        Assert.Equal([7L], bookings!.Select(booking => booking.Id).ToArray());
+    }
+
+    [Fact]
+    public async Task OAuthMetadata_ListsOfflineAccessOnlyAtAuthorizationServer()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateTestClient();
+        client.BaseAddress = new Uri("https://booking.test/");
+
+        var authorizationMetadata = await client.GetFromJsonAsync<JsonObject>(
+            "/.well-known/openid-configuration");
+        var protectedResourceMetadata = await client.GetFromJsonAsync<JsonObject>(
+            "/.well-known/oauth-protected-resource/mcp/account");
+
+        Assert.Contains(
+            "offline_access",
+            authorizationMetadata!["scopes_supported"]!.AsArray().Select(scope => scope!.GetValue<string>()));
+        Assert.Contains(
+            "bookings.read",
+            authorizationMetadata["scopes_supported"]!.AsArray().Select(scope => scope!.GetValue<string>()));
+        Assert.Equal(
+            ["bookings.read"],
+            protectedResourceMetadata!["scopes_supported"]!.AsArray()
+                .Select(scope => scope!.GetValue<string>())
+                .ToArray());
+    }
+
     [Theory]
     [InlineData("January 8, 2027", "yyyy-MM-dd")]
     [InlineData("2027-01-11", "today through 14 days ahead")]
@@ -313,9 +438,9 @@ public sealed class ApiPipelineTests
         return request;
     }
 
-    private static HttpRequestMessage McpListToolsRequest(int id)
+    private static HttpRequestMessage McpListToolsRequest(int id, string path = "/mcp")
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = JsonContent.Create(new
             {
@@ -372,6 +497,9 @@ public sealed class ApiPipelineTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("McpOAuth:Issuer", "https://booking.test/");
+            builder.UseSetting("McpOAuth:Resource", "https://booking.test/mcp/account");
             // The connection string only turns on the database-backed services; the fakes below replace storage.
             builder.UseSetting("ConnectionStrings:Booking", "Server=127.0.0.1,1;Database=unused;Connect Timeout=1");
             builder.ConfigureTestServices(services =>
@@ -387,9 +515,16 @@ public sealed class ApiPipelineTests
                 services.AddScoped<AvailabilitySearchService>();
 
                 services.AddAuthentication()
-                    .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.Scheme, _ => { });
+                    .AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+                services.AddAuthentication()
+                    .AddScheme<AuthenticationSchemeOptions, TestMcpBearerHandler>(
+                        TestMcpBearerHandler.SchemeName,
+                        _ => { });
+                services.PostConfigure<PolicySchemeOptions>(
+                    McpOAuthConfiguration.BearerScheme,
+                    options => options.ForwardDefault = TestMcpBearerHandler.SchemeName);
                 services.PostConfigure<AuthenticationOptions>(options =>
-                    options.DefaultAuthenticateScheme = TestAuthHandler.Scheme);
+                    options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName);
             });
         }
     }
@@ -430,7 +565,7 @@ public sealed class ApiPipelineTests
         ILoggerFactory logger,
         UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        public const string Scheme = "Test";
+        public const string SchemeName = "Test";
         public const string UserHeader = "X-Test-User";
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -440,9 +575,39 @@ public sealed class ApiPipelineTests
                 return Task.FromResult(AuthenticateResult.NoResult());
             }
 
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId.ToString())], Scheme);
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId.ToString())], SchemeName);
             return Task.FromResult(AuthenticateResult.Success(
-                new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
+                new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
+        }
+    }
+
+    private sealed class TestMcpBearerHandler(
+        IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger,
+        UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public const string SchemeName = "TestMcpBearer";
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var authorization = Request.Headers.Authorization.ToString();
+            if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
+            var userId = authorization["Bearer ".Length..];
+            var scope = string.Equals(userId, "wrong-scope", StringComparison.Ordinal)
+                ? "availability.read"
+                : McpOAuthConfiguration.ApiScope;
+            var identity = new ClaimsIdentity(
+                [
+                    new Claim("sub", string.Equals(userId, "wrong-scope", StringComparison.Ordinal) ? "user-a" : userId),
+                    new Claim("scope", scope)
+                ],
+                SchemeName);
+            return Task.FromResult(AuthenticateResult.Success(
+                new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
         }
     }
 

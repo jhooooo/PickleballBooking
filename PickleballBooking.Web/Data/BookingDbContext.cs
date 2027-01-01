@@ -15,6 +15,7 @@ public sealed class BookingDbContext(DbContextOptions<BookingDbContext> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.UseOpenIddict();
 
         modelBuilder.Entity<Court>(court =>
         {

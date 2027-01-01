@@ -78,8 +78,10 @@ public sealed class FrontendShellTests : IDisposable
         using var factory = CreateFactory(Path.Combine(_directory, "missing.json"))
             .WithWebHostBuilder(builder =>
             {
-                builder.UseEnvironment("Production");
+                builder.UseEnvironment("Testing");
                 builder.UseSetting("ConnectionStrings:Booking", "test-only");
+                builder.UseSetting("McpOAuth:Issuer", "https://booking.test/");
+                builder.UseSetting("McpOAuth:Resource", "https://booking.test/mcp/account");
             });
         using var client = factory.CreateClient();
 

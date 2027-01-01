@@ -86,11 +86,57 @@ The Azure workflow runs only after the `CI` workflow succeeds for a push to `mai
 
 The React front end uses these endpoints, which call the existing services: `GET /api/session` (sign-in state and anti-forgery token), `GET /api/availability?date=`, `POST /api/availability/search`, `GET /api/bookings`, `POST /api/bookings` and `POST /api/bookings/{id}/cancel`. Every POST must send the token from `/api/session` in the `X-CSRF-TOKEN` header. Unauthenticated calls get 401 JSON instead of a redirect, the AI search keeps its 429 limit with a JSON message, and unhandled errors return a JSON 500.
 
-## MCP availability
+## MCP tools and OAuth
 
-When `ConnectionStrings:Booking` is configured, the app exposes a stateless Streamable HTTP MCP endpoint at `/mcp` with one read-only tool: `get_free_slots`. Pass a date in `yyyy-MM-dd` format to receive the same free-slot information as `GET /api/availability`; the result never identifies who booked a slot. Invalid dates and dates outside today through 14 days ahead are returned as readable tool errors. No sign-in, booking, cancellation or "my bookings" MCP tools are available.
+When `ConnectionStrings:Booking` is configured, the app exposes two stateless Streamable HTTP MCP endpoints:
 
-The endpoint allows 60 requests per minute across all callers, with one shared partition. A busy caller can consume the limit for everyone; per-caller limiting is planned with MCP sign-in. The 61st request receives a non-HTML 429 response.
+- `/mcp` is anonymous and exposes only `get_free_slots`. Pass a date in `yyyy-MM-dd` format to receive the same free-slot information as `GET /api/availability`; the result never identifies who booked a slot.
+- `/mcp/account` exposes only `get_my_bookings` and requires a bearer token. Website cookies do not authorize it. VS Code uses OAuth authorization code with PKCE and a pre-registered public client; the authorization server is backed by existing ASP.NET Core Identity accounts. The tool takes no user selector and returns only the token owner's bookings.
+
+The API scope is `bookings.read`. `offline_access` only enables a refresh token; refresh tokens expire 30 days from initial sign-in even when rotated. The consent screen explains the duration and users can revoke VS Code access from **Connected apps** in their account. `/mcp/account` is limited to 60 requests per minute per user. `/mcp` is limited to 60 requests per minute across all callers. Protected-resource metadata is served at `/.well-known/oauth-protected-resource/mcp/account`.
+
+In Development, the issuer and resource URLs default to `https://localhost:7083/` and `https://localhost:7083/mcp/account`; set `McpOAuth:Issuer` and `McpOAuth:Resource` if your local HTTPS URL differs. Production must configure canonical public HTTPS URLs, without trailing path variations:
+
+```text
+McpOAuth__Issuer=https://<your-app-host>/
+McpOAuth__Resource=https://<your-app-host>/mcp/account
+```
+
+For local OAuth testing, start the `https` launch profile so that the issuer matches the app at `https://localhost:7083/`:
+
+```powershell
+dotnet run --project .\PickleballBooking.Web --launch-profile https
+```
+
+### Production certificates
+
+Create two separate RSA certificates, one for signing and one for encryption. A certificate must be valid for the deployment period and include its private key. For example, create them locally with PowerShell:
+
+```powershell
+$password = Read-Host "PFX export password" -AsSecureString
+$signing = New-SelfSignedCertificate -Subject "CN=Pickleball Booking OAuth Signing" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 3072 -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(2)
+$encryption = New-SelfSignedCertificate -Subject "CN=Pickleball Booking OAuth Encryption" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 3072 -KeyUsage KeyEncipherment, DataEncipherment -NotAfter (Get-Date).AddYears(2)
+Export-PfxCertificate -Cert $signing -FilePath .\oauth-signing.pfx -Password $password
+Export-PfxCertificate -Cert $encryption -FilePath .\oauth-encryption.pfx -Password $password
+$signing.Thumbprint
+$encryption.Thumbprint
+```
+
+Upload both PFX certificates to the App Service's TLS/SSL certificate settings using the PFX password. Configure `WEBSITE_LOAD_CERTIFICATES` to the comma-separated thumbprints, and configure `McpOAuth__SigningCertificateThumbprints` and `McpOAuth__EncryptionCertificateThumbprints` to the matching thumbprints (comma- or semicolon-separated). App Service mounts the private certificates as `/var/ssl/private/<thumbprint>.p12`; the app loads those mounted files directly and does not need their password. Do not set PFX passwords in app settings. Delete local PFX files securely after upload and do not commit them.
+
+For rotation, deploy with both old and new thumbprints in the corresponding settings and `WEBSITE_LOAD_CERTIFICATES`, retaining the same separate signing/encryption roles. OpenIddict publishes and accepts the overlapping certificates so existing tokens remain verifiable. After the longest outstanding token lifetime has elapsed and the deployment is confirmed, remove the old thumbprints. Keep certificates and their backups in a controlled location outside the repository.
+
+In Azure App Service, enable **HTTPS Only**. In Production the app forces `Request.Scheme` to HTTPS before authentication and does not trust forwarded headers. This relies on the App Service ingress enforcing external HTTPS; traffic that bypasses that boundary is outside this deployment design.
+
+### Production database migration
+
+Apply the OAuth migration as a reviewed, idempotent SQL script in a controlled operation before deploying the new application. Never apply migrations automatically on app startup. From a deployment checkout with the .NET EF tool installed:
+
+```powershell
+dotnet ef migrations script 20261226104146_AddBookingOwnership 20270101094024_AddMcpOAuth --idempotent --project .\PickleballBooking.Web --startup-project .\PickleballBooking.Web --context BookingDbContext --output .\PickleballBooking.Web\Data\Migrations\AddMcpOAuth.sql
+```
+
+Before applying the script, take a production database backup and verify that it can be restored. Review the generated SQL and apply it with the approved SQL deployment process, then deploy the application. For this additive schema change, rollback application code by redeploying the previous version and leave the new OpenIddict tables in place. Restore the database only if verified data/schema corruption requires it; account for and preserve writes made after the backup point.
 
 ## Run the local bug-fix agent
 
