@@ -42,6 +42,12 @@ The defaults are in `PickleballBooking.Web/appsettings.json`. To change them in 
 - If an alert might be real, revoke or rotate the credential with its provider promptly and replace it in the appropriate secret store. Check its use and impact without copying its value into an issue, pull request or log. A token-shaped value in a sanitizer test has not been verified; inspect it privately and rotate it if real.
 - Removing a value from a new commit does not remove it from published history. Do not rewrite history without explicit approval; rotation is still required if a real credential was exposed.
 
+## Code scanning
+
+The CodeQL workflow scans C# and JavaScript/TypeScript on pull requests, pushes to `main`, and Mondays at 02:25 UTC. Review results in the pull request checks and under **Security and quality > Code scanning**. If CodeQL default setup is already enabled, switch it to advanced setup before using this workflow. GitHub may delay scheduled runs and disables them in public repositories after 60 days without repository activity; re-enable the workflow in Actions if needed.
+
+CodeQL and standard GitHub-hosted runners are free for public repositories. Actions cache and artifact storage have separate quotas; private repositories, larger runners or increased cache limits may incur charges.
+
 ## Prerequisites
 
 - .NET 10 SDK
@@ -265,7 +271,7 @@ npm run build     # writes the git-ignored bundle to PickleballBooking.Web\wwwro
 npm run lint; npm run typecheck; npm test
 ```
 
-- Node is pinned in `ClientApp/.nvmrc`. CI, the bug-fix agent Test job and the Azure workflow all read that file (`node-version-file`), so there is one place to change it. All npm packages are pinned to exact versions.
+- Node is pinned in `ClientApp/.nvmrc`. CI, the bug-fix agent Test job, the Azure workflow and CodeQL all read that file (`node-version-file`), so there is one place to change it. All npm packages are pinned to exact versions.
 - `npm run lint` fails on ESLint warnings as well as errors, locally and in CI.
 - If the bundle has not been built, the shell shows a "has not been built" message instead of failing.
 - For hot reload, run `npm run dev` and start the app in Development with `Vite__DevServerUrl=http://localhost:5173`.
