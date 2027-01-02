@@ -274,6 +274,8 @@ npm run lint; npm run typecheck; npm test
 
 ## Build and test
 
+The solution enables the built-in .NET 10 default analyzers and treats compiler warnings as errors in every project. CI also treats MSBuild and restore warnings as errors. C# editor indentation and selected analyzer severities are set in `.editorconfig`; the file does not enforce formatting in CI.
+
 From the repository root:
 
 ```powershell

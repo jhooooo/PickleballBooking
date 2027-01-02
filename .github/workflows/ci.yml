@@ -63,10 +63,10 @@ jobs:
         working-directory: PickleballBooking.Web/ClientApp
 
       - name: Restore
-        run: dotnet restore PickleballBooking.slnx
+        run: dotnet restore PickleballBooking.slnx -warnaserror
 
       - name: Build
-        run: dotnet build PickleballBooking.slnx --configuration Release --no-restore
+        run: dotnet build PickleballBooking.slnx --configuration Release --no-restore -warnaserror
 
       - name: Test
         run: dotnet test PickleballBooking.slnx --configuration Release --no-build
