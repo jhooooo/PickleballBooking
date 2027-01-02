@@ -1,0 +1,72 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '25 2 * * 1'
+
+permissions: {}
+
+jobs:
+  analyze:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: csharp
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: PickleballBooking.Web/ClientApp/.nvmrc
+          cache: npm
+          cache-dependency-path: PickleballBooking.Web/ClientApp/package-lock.json
+
+      - name: Install front end packages
+        run: npm ci
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Build front end
+        if: matrix.language == 'csharp'
+        run: npm run build
+        working-directory: PickleballBooking.Web/ClientApp
+
+      - name: Set up .NET
+        if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build C# for analysis
+        if: matrix.language == 'csharp'
+        run: |
+          dotnet restore PickleballBooking.slnx -warnaserror
+          dotnet build PickleballBooking.slnx --configuration Release --no-restore -warnaserror
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

@@ -9,6 +9,7 @@ public sealed class NodeWorkflowFileTests
         "ci.yml",
         "bugfix-agent.yml",
         "main_pickleballbooking-test-web.yml",
+        "codeql.yml",
     };
 
     [Theory]
