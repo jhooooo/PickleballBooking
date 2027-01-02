@@ -102,6 +102,19 @@ jobs:
         with:
           name: migration-script
 
+      - name: Create wake-up script
+        run: echo "SELECT 1;" > wake.sql
+
+      - name: Wake the database
+        uses: azure/sql-action@v2.3
+        continue-on-error: true
+        with:
+          connection-string: ${{ secrets.AZURE_SQL_CONNECTION_STRING }}
+          path: ./wake.sql
+
+      - name: Wait for the database to resume
+        run: sleep 60
+      
       - name: Apply database migrations
         uses: azure/sql-action@v2.3
         with:
