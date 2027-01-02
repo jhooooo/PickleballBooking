@@ -34,6 +34,14 @@ The defaults are in `PickleballBooking.Web/appsettings.json`. To change them in 
 - xUnit
 - GitHub Actions CI on pushes and pull requests
 
+## Secret hygiene
+
+- Keep credentials out of tracked files, pull requests, issues and logs. Use .NET user-secrets for local development and the existing GitHub Actions secrets or Azure App Service settings where needed. Use only disposable credentials for test databases.
+- The `.gitignore` excludes common local environment files and private certificate formats. Ignore rules do not protect files that are already tracked and do not cover every secret; check changes before committing.
+- For this public repository, enable GitHub's free [secret scanning](https://docs.github.com/en/code-security/how-tos/secure-your-secrets/detect-secret-leaks/enable-secret-scanning) and [push protection](https://docs.github.com/en/code-security/how-tos/secure-your-secrets/prevent-future-leaks/enable-push-protection). In **Settings > Security and quality > Advanced Security**, enable both, then privately review alerts under **Security and quality**. Push protection covers supported patterns, not every possible credential.
+- If an alert might be real, revoke or rotate the credential with its provider promptly and replace it in the appropriate secret store. Check its use and impact without copying its value into an issue, pull request or log. A token-shaped value in a sanitizer test has not been verified; inspect it privately and rotate it if real.
+- Removing a value from a new commit does not remove it from published history. Do not rewrite history without explicit approval; rotation is still required if a real credential was exposed.
+
 ## Prerequisites
 
 - .NET 10 SDK
