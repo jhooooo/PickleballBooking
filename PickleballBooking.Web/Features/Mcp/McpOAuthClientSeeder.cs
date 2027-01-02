@@ -1,54 +1,61 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using OpenIddict.Abstractions;
+using OpenIddict.EntityFrameworkCore.Models;
 using PickleballBooking.Web.Data;
 
 namespace PickleballBooking.Web.Features.Mcp;
 
 public sealed class McpOAuthClientSeeder(
     IServiceScopeFactory scopeFactory,
-    IHostEnvironment environment) : IHostedService
+    IHostEnvironment environment,
+    ILogger<McpOAuthClientSeeder> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
         var applicationManager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
-        if (!await dbContext.Database.CanConnectAsync(cancellationToken))
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        try
         {
-            if (environment.IsProduction())
+            await strategy.ExecuteAsync(async _ =>
             {
-                throw new InvalidOperationException(
-                    "The MCP OAuth client cannot be provisioned because the booking database is unavailable.");
-            }
+                dbContext.ChangeTracker.Clear();
+                var appliedMigrations = await dbContext.Database.GetAppliedMigrationsAsync(cancellationToken);
+                if (!appliedMigrations.Any(migration =>
+                    migration.EndsWith("_AddMcpOAuth", StringComparison.Ordinal)))
+                {
+                    if (environment.IsProduction())
+                    {
+                        throw new InvalidOperationException(
+                            "Apply the AddMcpOAuth database migration before starting the production application.");
+                    }
 
-            return;
+                    return;
+                }
+
+                var descriptor = CreateClientDescriptor();
+                // A failed create may have committed even if OpenIddict cached the earlier miss.
+                var existing = await dbContext.Set<OpenIddictEntityFrameworkCoreApplication>()
+                    .SingleOrDefaultAsync(application => application.ClientId == McpOAuthConfiguration.ClientId,
+                        cancellationToken);
+                if (existing is null)
+                {
+                    await applicationManager.CreateAsync(descriptor, cancellationToken);
+                }
+                else
+                {
+                    await applicationManager.UpdateAsync(existing, descriptor, cancellationToken);
+                }
+            }, cancellationToken);
         }
-
-        var appliedMigrations = await dbContext.Database.GetAppliedMigrationsAsync(cancellationToken);
-        if (!appliedMigrations.Any(migration =>
-            migration.EndsWith("_AddMcpOAuth", StringComparison.Ordinal)))
+        catch (Exception exception) when (!environment.IsProduction()
+            && exception is SqlException or RetryLimitExceededException)
         {
-            if (environment.IsProduction())
-            {
-                throw new InvalidOperationException(
-                    "Apply the AddMcpOAuth database migration before starting the production application.");
-            }
-
-            return;
-        }
-
-        var descriptor = CreateClientDescriptor();
-        var existing = await applicationManager.FindByClientIdAsync(
-            McpOAuthConfiguration.ClientId,
-            cancellationToken);
-        if (existing is null)
-        {
-            await applicationManager.CreateAsync(descriptor, cancellationToken);
-        }
-        else
-        {
-            await applicationManager.UpdateAsync(existing, descriptor, cancellationToken);
+            logger.LogWarning(exception, "The MCP OAuth client could not be provisioned because the booking database is unavailable.");
         }
     }
 

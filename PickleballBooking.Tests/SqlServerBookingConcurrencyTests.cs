@@ -1,9 +1,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using OpenIddict.Abstractions;
+using System.Data.Common;
 using System.Text.RegularExpressions;
+using PickleballBooking.Web.Data;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
+using PickleballBooking.Web.Features.Mcp;
 
 namespace PickleballBooking.Tests;
 
@@ -183,6 +192,81 @@ public sealed class SqlServerBookingConcurrencyTests(SqlServerTestDatabase datab
         Assert.Equal(0, await dbContext.Bookings.CountAsync(booking => booking.UserId == userId && booking.CancelledUtc == null));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BookingRetry_ReplaysRollbackOrRecognizesCommittedGroup(bool failAfterCommit)
+    {
+        var userId = $"retry-booking-{Guid.NewGuid():N}";
+        await database.AddUsersAsync([userId]);
+        var saveFailure = new FailAfterSave(2);
+        var commitFailure = new FailAfterCommit();
+        await using var dbContext = CreateRetryDbContext(failAfterCommit ? commitFailure : saveFailure);
+        var store = new EFBookingStore(dbContext);
+        var startUtc = ToUtc(GetBookableDate(DateTimeOffset.UtcNow, failAfterCommit ? 9 : 11), 10);
+
+        var result = await store.CreateAsync(userId, [1, 2], startUtc, 3, DateTimeOffset.UtcNow, default);
+
+        Assert.Equal(BookingWriteResult.Created, result);
+        Assert.True(failAfterCommit ? commitFailure.Failed : saveFailure.Failed);
+        var rows = await dbContext.Bookings.AsNoTracking().Where(booking => booking.UserId == userId).ToArrayAsync();
+        Assert.Equal(6, rows.Length);
+        var parent = Assert.Single(rows, booking => booking.ParentBookingId is null);
+        Assert.All(rows.Where(booking => booking.Id != parent.Id), booking => Assert.Equal(parent.Id, booking.ParentBookingId));
+        Assert.Equal(6, rows.Select(booking => (booking.CourtId, booking.StartUtc)).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationRetry_ReplaysRollbackOrRecognizesCommit(bool failAfterCommit)
+    {
+        var userId = $"retry-cancel-{Guid.NewGuid():N}";
+        await database.AddUsersAsync([userId]);
+        var startUtc = ToUtc(GetBookableDate(DateTimeOffset.UtcNow, 10), 10);
+        await using (var setup = database.CreateDbContext())
+        {
+            Assert.Equal(BookingWriteResult.Created,
+                await new EFBookingStore(setup).CreateAsync(userId, [1, 2], startUtc, 2, DateTimeOffset.UtcNow, default));
+        }
+
+        var interceptor = new FailCancellationCommit(failAfterCommit);
+        await using var dbContext = CreateRetryDbContext(interceptor);
+        var parentId = await dbContext.Bookings.Where(booking => booking.UserId == userId && booking.ParentBookingId == null)
+            .Select(booking => booking.Id).SingleAsync();
+        var result = await new EFBookingStore(dbContext).CancelAsync(userId, parentId, DateTimeOffset.UtcNow, default);
+
+        Assert.Equal(BookingCancellationWriteResult.Cancelled, result);
+        Assert.True(interceptor.Failed);
+        Assert.Equal(4, await dbContext.Bookings.CountAsync(booking => booking.UserId == userId && booking.CancelledUtc != null));
+    }
+
+    [Fact]
+    public async Task OAuthSeeder_RetriesRepeatedConnectionFailuresAndIsIdempotentAfterSave()
+    {
+        var connectionFailure = new FailConnectionOpening(7);
+        var saveFailure = new FailAfterSave(1);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<BookingDbContext>(options => ConfigureRetryOptions(options)
+            .AddInterceptors(connectionFailure, saveFailure));
+        services.AddOpenIddict().AddCore(options => options.UseEntityFrameworkCore().UseDbContext<BookingDbContext>());
+        await using var provider = services.BuildServiceProvider();
+        var seeder = new McpOAuthClientSeeder(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            new TestEnvironment(),
+            NullLogger<McpOAuthClientSeeder>.Instance);
+
+        await seeder.StartAsync(default);
+
+        Assert.Equal(7, connectionFailure.Failures);
+        Assert.True(saveFailure.Failed);
+        await using var scope = provider.CreateAsyncScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+        Assert.NotNull(await manager.FindByClientIdAsync(McpOAuthConfiguration.ClientId));
+        await seeder.StartAsync(default);
+    }
+
     [Fact]
     public async Task Migration_MergesActiveSameTimeBookingsAndPreservesCancelledHistory()
     {
@@ -249,6 +333,108 @@ public sealed class SqlServerBookingConcurrencyTests(SqlServerTestDatabase datab
             new FixedTimeProvider(nowUtc));
 
         return await bookingService.BookAsync(userId, courtNumber, date, startHour);
+    }
+
+    private BookingDbContext CreateRetryDbContext(IInterceptor interceptor)
+    {
+        var options = new DbContextOptionsBuilder<BookingDbContext>();
+        ConfigureRetryOptions(options).AddInterceptors(interceptor);
+        return new BookingDbContext(options.Options);
+    }
+
+    private DbContextOptionsBuilder ConfigureRetryOptions(DbContextOptionsBuilder options) =>
+        options.UseSqlServer(database.ConnectionString, sql => sql.EnableRetryOnFailure(
+            maxRetryCount: 10, maxRetryDelay: TimeSpan.FromMilliseconds(1), errorNumbersToAdd: null));
+
+    private sealed class FailAfterSave(int saveNumber) : SaveChangesInterceptor
+    {
+        public bool Failed { get; private set; }
+        private int _saveCount;
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (!Failed && ++_saveCount == saveNumber)
+            {
+                Failed = true;
+                throw new TimeoutException("Simulated transient failure after saving.");
+            }
+
+            return base.SavedChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class FailAfterCommit : DbTransactionInterceptor
+    {
+        public bool Failed { get; private set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (!Failed)
+            {
+                Failed = true;
+                throw new TimeoutException("Simulated lost commit acknowledgement.");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailCancellationCommit(bool afterCommit) : DbTransactionInterceptor
+    {
+        public bool Failed { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!afterCommit && !Failed)
+            {
+                Failed = true;
+                throw new TimeoutException("Simulated failure before commit.");
+            }
+
+            return ValueTask.FromResult(result);
+        }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (afterCommit && !Failed)
+            {
+                Failed = true;
+                throw new TimeoutException("Simulated lost commit acknowledgement.");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailConnectionOpening(int failures) : DbConnectionInterceptor
+    {
+        public int Failures { get; private set; }
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Failures < failures)
+            {
+                Failures++;
+                throw new TimeoutException("Simulated database resuming.");
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class TestEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "PickleballBooking.Tests";
+        public string ContentRootPath { get; set; } = string.Empty;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private static async Task<IReadOnlyCollection<BookingResult>> RunTogetherAsync(

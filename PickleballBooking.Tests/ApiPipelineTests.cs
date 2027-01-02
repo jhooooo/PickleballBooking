@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,7 @@ using Microsoft.Extensions.Options;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using PickleballBooking.Web.Api;
+using PickleballBooking.Web.Data;
 using PickleballBooking.Web.Domain;
 using PickleballBooking.Web.Features.Availability;
 using PickleballBooking.Web.Features.Bookings;
@@ -31,6 +33,16 @@ public sealed class ApiPipelineTests
 {
     private static readonly DateTimeOffset NowUtc = new(2026, 12, 26, 17, 30, 0, TimeSpan.Zero);
     private static readonly DateOnly Friday = new(2027, 1, 8);
+
+    [Fact]
+    public void ConfiguredBookingDatabase_UsesRetryingExecutionStrategy()
+    {
+        using var factory = new TestFactory();
+        using var scope = factory.Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<BookingDbContext>();
+
+        Assert.True(dbContext.Database.CreateExecutionStrategy().RetriesOnFailure);
+    }
 
     [Fact]
     public async Task SignedOut_BookingsApiReturns401InsteadOfARedirect()

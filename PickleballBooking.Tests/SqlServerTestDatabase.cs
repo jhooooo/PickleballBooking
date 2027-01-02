@@ -69,7 +69,8 @@ public sealed class SqlServerTestDatabase : IAsyncLifetime
     public BookingDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<BookingDbContext>()
-            .UseSqlServer(ConnectionString)
+            .UseSqlServer(ConnectionString, sql => sql.EnableRetryOnFailure(
+                maxRetryCount: 10, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null))
             .Options;
 
         return new BookingDbContext(options);
