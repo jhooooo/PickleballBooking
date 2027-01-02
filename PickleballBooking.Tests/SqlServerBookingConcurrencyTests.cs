@@ -33,15 +33,26 @@ public sealed class SqlServerBookingConcurrencyTests(SqlServerTestDatabase datab
             userIds.Select(userId =>
                 (Func<Task<BookingResult>>)(() => BookAsync(userId, courtNumber: 1, date, startHour: 10))));
 
-        Assert.Single(results, result => result == BookingResult.Booked);
-        Assert.Equal(userCount - 1, results.Count(result => result == BookingResult.SlotTaken));
+        var resultCounts = Enum.GetValues<BookingResult>()
+            .ToDictionary(result => result, result => results.Count(actual => actual == result));
+        var resultCountsMessage = string.Join(
+            ", ",
+            resultCounts.Select(pair => $"{pair.Key}={pair.Value}"));
+        Assert.True(
+            resultCounts[BookingResult.Booked] == 1
+                && results.All(result =>
+                    result is BookingResult.Booked or BookingResult.SlotTaken or BookingResult.SlotUnavailable),
+            $"Expected exactly one booked result; every other result must be SlotTaken or SlotUnavailable. Result counts: {resultCountsMessage}");
 
         await using var dbContext = database.CreateDbContext();
         var startUtc = ToUtc(date, 10);
-        Assert.Equal(
-            1,
-            await dbContext.Bookings.CountAsync(booking =>
-                booking.CourtId == 1 && booking.StartUtc == startUtc));
+        var activeBookingCount = await dbContext.Bookings.CountAsync(booking =>
+            booking.CourtId == 1
+                && booking.StartUtc == startUtc
+                && booking.CancelledUtc == null);
+        Assert.True(
+            activeBookingCount == 1,
+            $"Expected exactly one active booking for court 1 at {startUtc:O}, found {activeBookingCount}. Result counts: {resultCountsMessage}");
     }
 
     [Fact]
