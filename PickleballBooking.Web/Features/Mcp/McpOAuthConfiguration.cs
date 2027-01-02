@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace PickleballBooking.Web.Features.Mcp;
@@ -87,8 +88,8 @@ public sealed class McpOAuthCertificates(
         var loadedCertificates = new List<X509Certificate2>();
         try
         {
-            var signing = LoadCertificates(signingThumbprints, "signing", loadedCertificates);
-            var encryption = LoadCertificates(encryptionThumbprints, "encryption", loadedCertificates);
+            var signing = LoadCertificates(signingThumbprints, "signing", configuration, loadedCertificates);
+            var encryption = LoadCertificates(encryptionThumbprints, "encryption", configuration, loadedCertificates);
             return new McpOAuthCertificates(signing, encryption);
         }
         catch
@@ -105,12 +106,13 @@ public sealed class McpOAuthCertificates(
     private static X509Certificate2[] LoadCertificates(
         IEnumerable<string> thumbprints,
         string purpose,
+        IConfiguration configuration,
         ICollection<X509Certificate2> loadedCertificates)
     {
         var certificates = new List<X509Certificate2>();
         foreach (var thumbprint in thumbprints)
         {
-            var certificate = LoadCertificate(thumbprint, purpose);
+            var certificate = LoadCertificate(configuration, thumbprint, purpose);
             loadedCertificates.Add(certificate);
             certificates.Add(certificate);
         }
@@ -136,15 +138,44 @@ public sealed class McpOAuthCertificates(
         return thumbprints;
     }
 
-    private static X509Certificate2 LoadCertificate(string thumbprint, string purpose)
+    private static X509Certificate2 LoadCertificate(
+        IConfiguration configuration,
+        string thumbprint,
+        string purpose)
     {
-        var path = Path.Combine("/var/ssl/private", $"{thumbprint}.p12");
-        if (!File.Exists(path))
+        var settingName = $"McpOAuth:Certificates:{thumbprint}";
+        var encodedCertificate = configuration[settingName];
+        if (string.IsNullOrWhiteSpace(encodedCertificate))
         {
-            throw new InvalidOperationException($"The MCP OAuth {purpose} certificate was not found at {path}.");
+            throw new InvalidOperationException(
+                $"The MCP OAuth {purpose} certificate is missing. Configure {settingName} with a Base64-encoded passwordless PFX.");
         }
 
-        var certificate = X509CertificateLoader.LoadCertificateFromFile(path);
+        byte[] pfx;
+        try
+        {
+            pfx = Convert.FromBase64String(encodedCertificate);
+        }
+        catch (FormatException)
+        {
+            throw new InvalidOperationException(
+                $"The MCP OAuth {purpose} certificate setting {settingName} is not valid Base64.");
+        }
+
+        X509Certificate2 certificate;
+        try
+        {
+            certificate = X509CertificateLoader.LoadPkcs12(
+                pfx,
+                password: null,
+                X509KeyStorageFlags.EphemeralKeySet);
+        }
+        catch (Exception exception) when (exception is CryptographicException or ArgumentException)
+        {
+            throw new InvalidOperationException(
+                $"The MCP OAuth {purpose} certificate setting {settingName} is not a valid passwordless PFX.");
+        }
+
         using var privateKey = certificate.GetRSAPrivateKey();
         if (!string.Equals(certificate.Thumbprint, thumbprint, StringComparison.OrdinalIgnoreCase)
             || !certificate.HasPrivateKey

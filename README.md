@@ -123,21 +123,51 @@ dotnet run --project .\PickleballBooking.Web --launch-profile https
 
 ### Production certificates
 
-Create two separate RSA certificates, one for signing and one for encryption. A certificate must be valid for the deployment period and include its private key. For example, create them locally with PowerShell:
+Production startup settings from `Program.cs`:
+
+| Setting | Required when | Format / startup effect |
+|---|---|---|
+| `ConnectionStrings:Booking` | Booking, MCP and OAuth features are needed | SQL Server connection string, for example `Server=<host>,1433;Database=PickleballBooking;User Id=<user>;Password=<password>;Encrypt=True;TrustServerCertificate=False`. If blank, the database-backed booking and MCP services are not registered. |
+| `McpOAuth:Issuer` | `ConnectionStrings:Booking` is configured in Production | Absolute canonical HTTPS URL ending in `/`, for example `https://<host>/`. Missing or non-HTTPS values stop startup. |
+| `McpOAuth:Resource` | `ConnectionStrings:Booking` is configured in Production | Absolute canonical HTTPS URL ending exactly in `/mcp/account`, for example `https://<host>/mcp/account`. Missing or non-HTTPS values stop startup. |
+| `McpOAuth:SigningCertificateThumbprints` | `ConnectionStrings:Booking` is configured in Production | Unique uppercase 40-character hex thumbprints, comma- or semicolon-separated. Missing or malformed values stop startup. |
+| `McpOAuth:EncryptionCertificateThumbprints` | `ConnectionStrings:Booking` is configured in Production | Unique uppercase 40-character hex thumbprints, comma- or semicolon-separated. Must be separate from signing thumbprints. |
+| `McpOAuth:Certificates:<THUMBPRINT>` | Each configured signing or encryption thumbprint | Base64-encoded passwordless PFX for that exact uppercase thumbprint. Missing, invalid Base64 or invalid PFX/private-key data stops startup. |
+| `BookingRules:MaxCourts` | Any environment | Integer from 1 through 3; defaults to 2. Invalid values stop startup. |
+| `BookingRules:MaxHours` | Any environment | Integer from 1 through 16; defaults to 3. Invalid values stop startup. |
+| `AiSearch:SharedAcrossVisitors` | Any environment | Boolean, defaults to `true`; controls whether availability-search rate limiting is shared. |
+| `Gemini:ApiKey` | Optional natural-language availability search | Secret API key. Missing it only disables natural-language search; it does not stop startup. |
+| `Gemini:Model` | Optional natural-language availability search | Model name. Defaults to `gemini-3.1-flash-lite`. |
+
+The hosted MCP OAuth client seeder also requires the booking database to be reachable and the `AddMcpOAuth` migration to be applied in Production. Database access and migration failures stop startup when the booking connection is configured.
+
+Create two separate RSA certificates, one for signing and one for encryption. A certificate must be valid for the deployment period and include its private key. The app loads passwordless PFX values directly from configuration and works on App Service F1 or higher, including Linux and Windows, without `WEBSITE_LOAD_CERTIFICATES` or `/var/ssl/private` mounting.
+
+From a PowerShell session, run:
 
 ```powershell
-$password = Read-Host "PFX export password" -AsSecureString
-$signing = New-SelfSignedCertificate -Subject "CN=Pickleball Booking OAuth Signing" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 3072 -KeyUsage DigitalSignature -NotAfter (Get-Date).AddYears(2)
-$encryption = New-SelfSignedCertificate -Subject "CN=Pickleball Booking OAuth Encryption" -CertStoreLocation "Cert:\CurrentUser\My" -KeyAlgorithm RSA -KeyLength 3072 -KeyUsage KeyEncipherment, DataEncipherment -NotAfter (Get-Date).AddYears(2)
-Export-PfxCertificate -Cert $signing -FilePath .\oauth-signing.pfx -Password $password
-Export-PfxCertificate -Cert $encryption -FilePath .\oauth-encryption.pfx -Password $password
-$signing.Thumbprint
-$encryption.Thumbprint
+.\scripts\Create-McpOAuthCertificates.ps1 `
+  -Issuer "https://<your-app-host>/" `
+  -Resource "https://<your-app-host>/mcp/account"
 ```
 
-Upload both PFX certificates to the App Service's TLS/SSL certificate settings using the PFX password. Configure `WEBSITE_LOAD_CERTIFICATES` to the comma-separated thumbprints, and configure `McpOAuth__SigningCertificateThumbprints` and `McpOAuth__EncryptionCertificateThumbprints` to the matching thumbprints (comma- or semicolon-separated). App Service mounts the private certificates as `/var/ssl/private/<thumbprint>.p12`; the app loads those mounted files directly and does not need their password. Do not set PFX passwords in app settings. Delete local PFX files securely after upload and do not commit them.
+The script creates separate RSA certificates and sets `McpOAuth__*` environment variables for the current process session only. It keeps PFX bytes and private keys in memory and does not write them to the repository or to disk. Copy the Base64 PFX values from the environment variables into App Service application settings. These settings can be changed for rotation without uploading certificates or using `WEBSITE_LOAD_CERTIFICATES`.
 
-For rotation, deploy with both old and new thumbprints in the corresponding settings and `WEBSITE_LOAD_CERTIFICATES`, retaining the same separate signing/encryption roles. OpenIddict publishes and accepts the overlapping certificates so existing tokens remain verifiable. After the longest outstanding token lifetime has elapsed and the deployment is confirmed, remove the old thumbprints. Keep certificates and their backups in a controlled location outside the repository.
+Do not put PFX Base64 values, passwords or private keys in source code, `appsettings*.json`, GitHub workflows or commits.
+
+Every production MCP OAuth setting:
+
+| Setting | Format |
+|---|---|
+| `McpOAuth:Issuer` | Absolute canonical HTTPS URL ending in `/`, for example `https://<host>/` |
+| `McpOAuth:Resource` | Absolute canonical HTTPS URL ending in `/mcp/account`, for example `https://<host>/mcp/account` |
+| `McpOAuth:SigningCertificateThumbprints` | One or more unique uppercase 40-character SHA-1 thumbprints, comma- or semicolon-separated |
+| `McpOAuth:EncryptionCertificateThumbprints` | One or more unique uppercase 40-character SHA-1 thumbprints, comma- or semicolon-separated; must not overlap signing thumbprints |
+| `McpOAuth:Certificates:<THUMBPRINT>` | A Base64-encoded passwordless PFX containing the matching RSA private key; use an uppercase thumbprint in the key name |
+
+Environment-variable equivalents use double underscores, for example `McpOAuth__Certificates__ABCDEF...`.
+
+For rotation, deploy with both old and new Base64 PFX values and thumbprints in the corresponding settings, retaining the same separate signing/encryption roles. OpenIddict publishes and accepts the overlapping certificates so existing tokens remain verifiable. After the longest outstanding token lifetime has elapsed and the deployment is confirmed, remove the old thumbprints and PFX values. Keep certificates and their backups in a controlled location outside the repository.
 
 In Azure App Service, enable **HTTPS Only**. In Production the app forces `Request.Scheme` to HTTPS before authentication and does not trust forwarded headers. This relies on the App Service ingress enforcing external HTTPS; traffic that bypasses that boundary is outside this deployment design.
 
