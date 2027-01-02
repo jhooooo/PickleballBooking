@@ -16,3 +16,14 @@ TestResults/
 node_modules/
 PickleballBooking.Web/wwwroot/app/
 *.tsbuildinfo
+
+# Local secrets and private certificates
+.env
+.env.*
+*.env
+*.env.*
+appsettings.*.local.json
+*.key
+*.pem
+*.pfx
+*.p12
