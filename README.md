@@ -268,6 +268,7 @@ npm run lint; npm run typecheck; npm test
 ```
 
 - Node is pinned in `ClientApp/.nvmrc`. CI, the bug-fix agent Test job and the Azure workflow all read that file (`node-version-file`), so there is one place to change it. All npm packages are pinned to exact versions.
+- `npm run lint` fails on ESLint warnings as well as errors, locally and in CI.
 - If the bundle has not been built, the shell shows a "has not been built" message instead of failing.
 - For hot reload, run `npm run dev` and start the app in Development with `Vite__DevServerUrl=http://localhost:5173`.
 - The workflows build the front end before the .NET build, because the static asset mapping reads `wwwroot` at build time. The Azure workflow also checks that `wwwroot/app/manifest.json` and the built script are in the publish output.
