@@ -103,6 +103,10 @@ Without a Gemini key, regular date-based availability remains available and natu
 
 The Azure workflow runs only after the `CI` workflow succeeds for a push to `main`, and it deploys the exact commit CI tested. There is no manual trigger; to redeploy, re-run the `CI` run for that commit.
 
+The build job publishes a `migration-script` artifact before the deploy job waits for approval in the GitHub `production` environment. In **Actions**, open the corresponding **Build and deploy PickleballBooking to Azure** run and download `migration-script` from its artifacts. Review `migrate.sql`, take a database backup and verify it is restorable before approving the pending deployment. Approval releases the deploy job: it downloads the same run's artifacts, wakes the database, applies the reviewed script, then deploys the published app. Reject the deployment if the script or backup is not ready.
+
+The `production` environment must have its required reviewer protection configured and applicable to this repository; naming the environment alone does not require approval. Verify its deployment branch policy and that the reviewer can approve the run. Environment protection availability and free-tier limits depend on repository visibility and GitHub plan.
+
 ## JSON endpoints
 
 The React front end uses these endpoints, which call the existing services: `GET /api/session` (sign-in state and anti-forgery token), `GET /api/availability?date=`, `POST /api/availability/search`, `GET /api/bookings`, `POST /api/bookings` and `POST /api/bookings/{id}/cancel`. Every POST must send the token from `/api/session` in the `X-CSRF-TOKEN` header. Unauthenticated calls get 401 JSON instead of a redirect, the AI search keeps its 429 limit with a JSON message, and unhandled errors return a JSON 500.
@@ -183,15 +187,9 @@ In Azure App Service, enable **HTTPS Only**. In Production the app forces `Reque
 
 ### Production database migration
 
-Apply the OAuth migration as a reviewed, idempotent SQL script in a controlled operation before deploying the new application. Never apply migrations automatically on app startup. From a deployment checkout with the .NET EF tool installed:
+The deployment workflow generates an idempotent script for all migrations and applies it in the approved deploy job before deploying application code, as described in [Azure deployment](#azure-deployment). Never apply migrations automatically on app startup. Review the script and verify a restorable backup before approval. For additive schema changes, rollback application code by redeploying the previous version and leave the new tables in place. Restore the database only if verified data/schema corruption requires it; account for and preserve writes made after the backup point.
 
-```powershell
-dotnet ef migrations script 20261226104146_AddBookingOwnership 20270101094024_AddMcpOAuth --idempotent --project .\PickleballBooking.Web --startup-project .\PickleballBooking.Web --context BookingDbContext --output .\PickleballBooking.Web\Data\Migrations\AddMcpOAuth.sql
-```
-
-Before applying the script, take a production database backup and verify that it can be restored. Review the generated SQL and apply it with the approved SQL deployment process, then deploy the application. For this additive schema change, rollback application code by redeploying the previous version and leave the new OpenIddict tables in place. Restore the database only if verified data/schema corruption requires it; account for and preserve writes made after the backup point.
-
-For multi-court bookings, review and apply `PickleballBooking.Web/Data/Migrations/AddMultiCourtBookings.sql` only after a verified backup. Stop booking writes before applying it and keep them stopped until the new application is deployed: older application versions do not understand grouped bookings. The migration retains the lowest ID for existing active same-time reservations. Do not roll back to the older app or drop the grouping column without a reviewed reconciliation plan; older code would treat grouped courts as separate bookings and could cancel only one court. The migration's down operation refuses to drop the column while grouped rows exist.
+When the multi-court migration is pending, review its SQL in the generated artifact and verify the backup before approval. Stop booking writes before applying it and keep them stopped until the new application is deployed: older application versions do not understand grouped bookings. The migration retains the lowest ID for existing active same-time reservations. Do not roll back to the older app or drop the grouping column without a reviewed reconciliation plan; older code would treat grouped courts as separate bookings and could cancel only one court. The migration's down operation refuses to drop the column while grouped rows exist.
 
 ## Run the local bug-fix agent
 
