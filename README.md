@@ -65,6 +65,8 @@ The ownership migration requires every existing booking to have a valid owner. I
 
 The multi-court migration groups existing active bookings for the same user and start time under the lowest existing booking ID. It stops if more than two such court reservations exist. Cancelled booking history is preserved.
 
+SQL Server transient failures are retried up to 10 times with delays capped at 30 seconds, including during MCP OAuth client provisioning. This retry window accommodates a database taking about a minute to resume; startup still fails in production if it remains unavailable or its required migration is missing.
+
 Without a configured connection string, the website can start, but account and live availability features are unavailable.
 
 ## Natural-language availability search

@@ -46,7 +46,8 @@ if (!string.IsNullOrWhiteSpace(bookingConnectionString))
 
     builder.Services.AddDbContext<BookingDbContext>(options =>
     {
-        options.UseSqlServer(bookingConnectionString);
+        options.UseSqlServer(bookingConnectionString, sql =>
+            sql.EnableRetryOnFailure(maxRetryCount: 10, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null));
     });
     builder.Services.AddScoped<IBookingAvailabilityReader, EFBookingAvailabilityReader>();
     builder.Services.AddScoped<AvailabilityService>();
