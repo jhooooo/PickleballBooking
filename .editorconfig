@@ -1,0 +1,8 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+
+dotnet_diagnostic.CA2014.severity = warning
+dotnet_diagnostic.CA2200.severity = warning
